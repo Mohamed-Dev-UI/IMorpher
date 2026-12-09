@@ -94,6 +94,30 @@ data class Cubic(
     }
 }
 
+/**
+ * Evaluates the curve at `t = 0, 1/steps, … 1` and invokes [action] with each point.
+ * The polynomial is evaluated inline, so measuring loops produce no temporary arrays.
+ */
+internal inline fun Cubic.samplePoints(
+    steps: Int,
+    includeStart: Boolean = true,
+    action: (x: Float, y: Float) -> Unit,
+) {
+    val first = if (includeStart) 0 else 1
+    for (i in first..steps) {
+        val t = i.toFloat() / steps
+        val mt = 1f - t
+        val a = mt * mt * mt
+        val b = 3f * mt * mt * t
+        val c = 3f * mt * t * t
+        val d = t * t * t
+        action(
+            a * x0 + b * x1 + c * x2 + d * x3,
+            a * y0 + b * y1 + c * y2 + d * y3,
+        )
+    }
+}
+
 /** Builds a cubic polyline (flattening) into [out]; returns the number of points written. */
 internal fun flattenCubic(
     c: Cubic,
@@ -104,14 +128,10 @@ internal fun flattenCubic(
 ): Int {
     val point = FloatArray(2)
     var o = offset
-    var from = 1
     if (includeStart) {
         out[o++] = c.x0; out[o++] = c.y0
-        from = 1
-    } else {
-        from = 1
     }
-    for (i in from..steps) {
+    for (i in 1..steps) {
         val t = i.toFloat() / steps
         c.pointAt(t, point)
         out[o++] = point[0]; out[o++] = point[1]

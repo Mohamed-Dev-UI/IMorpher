@@ -1,5 +1,6 @@
 package com.imorpher.vectormorph.core.matching
 
+import com.imorpher.vectormorph.core.geometry.ArcLengthData
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.geometry.bounds
 import com.imorpher.vectormorph.core.geometry.measureContour
@@ -104,60 +105,102 @@ object ContourAligner {
     // ------------------------------------------------------------------ AUTO
 
     /**
-     * The AUTO start-point strategy: every target boundary vertex (plus intra-segment
-     * refinements of the original start) is tried as the new start, keeping the rotation
-     * with the smallest arc-correspondence error against [source] — the direct cure for
-     * rotational deformation.
+     * The AUTO start-point strategy: every target boundary vertex is tried as the new start,
+     * then intra-segment refinements of the winning segment (plus the original first segment,
+     * for backward compatibility) are probed. The rotation with the smallest arc-correspondence
+     * error against [source] wins — the direct cure for rotational deformation.
+     *
+     * Candidate scoring shifts the arc walk instead of rotating and re-measuring a contour per
+     * candidate, so aligning a dense contour stays linear in its segment count rather than
+     * quadratic.
      */
     internal fun autoAlign(source: ContourData, target: ContourData): Triple<ContourData, ContourData, Float> {
         // Try every boundary vertex of the target as its start point; keep the rotation that
         // minimizes correspondence error against the source (sampled at equal arc fractions).
+        //
+        // Rotating a closed contour only shifts WHERE its arc-length walk starts, so every
+        // candidate is scored against the original arc tables instead of re-measuring a
+        // freshly rotated copy (previously O(n) measures per candidate, O(n²) per align).
         val srcArc = measureContour(source)
+        val targetArc = measureContour(target)
         val sampleCount = min(24, maxOf(source.segments.size, target.segments.size) * 2).coerceAtLeast(8)
-        val srcSamples = sampleByArcFraction(source, srcArc, sampleCount)
+        val srcSamples = sampleByArcFractionFlat(source, srcArc, sampleCount)
+        if (targetArc.totalLength <= 0f) return Triple(source, target, 0f)
 
-        var bestTarget = target
+        val total = targetArc.totalLength
+        val point = FloatArray(2)
+
+        fun errorFrom(startArc: Float): Float {
+            var error = 0f
+            for (k in 0 until sampleCount) {
+                var position = startArc + (k.toFloat() / sampleCount) * total
+                if (position >= total) position -= total
+                val segIndex = segmentAtArc(targetArc, position)
+                val segLen = targetArc.segmentLengths[segIndex]
+                val t = if (segLen <= 1e-6f) 0f
+                else ((position - targetArc.cumulativeLength[segIndex]) / segLen).coerceIn(0f, 1f)
+                target.segments[segIndex].pointAt(t, point)
+                val dx = srcSamples[2 * k] - point[0]
+                val dy = srcSamples[2 * k + 1] - point[1]
+                error += dx * dx + dy * dy
+            }
+            return error
+        }
+
+        var bestSeg = 0
+        var bestT = 0f
         var bestError = Float.MAX_VALUE
         var bestOffset = 0f
 
-        for ((segIdx, _) in target.segments.withIndex()) {
-            val rotated = target.rotateStart(segIdx, 0f)
-            val rotArc = measureContour(rotated)
-            val tgtSamples = sampleByArcFraction(rotated, rotArc, sampleCount)
-            var error = 0f
-            for (k in 0 until sampleCount) {
-                val dx = srcSamples[k][0] - tgtSamples[k][0]
-                val dy = srcSamples[k][1] - tgtSamples[k][1]
-                error += dx * dx + dy * dy
-            }
+        for (segIdx in target.segments.indices) {
+            val error = errorFrom(targetArc.cumulativeLength[segIdx])
             if (error < bestError) {
                 bestError = error
-                bestTarget = rotated
+                bestSeg = segIdx
+                bestT = 0f
                 bestOffset = segIdx.toFloat() / target.segments.size
             }
         }
 
-        // refine within the winning first segment: try midpoint splits too
+        // Historical AUTO also probes intra-segment starts inside the contour's first segment.
         if (target.segments.isNotEmpty()) {
             for (t in listOf(0.25f, 0.5f, 0.75f)) {
-                val rotated = target.rotateStart(0, t)
-                val rotArc = measureContour(rotated)
-                val tgtSamples = sampleByArcFraction(rotated, rotArc, sampleCount)
-                var error = 0f
-                for (k in 0 until sampleCount) {
-                    val dx = srcSamples[k][0] - tgtSamples[k][0]
-                    val dy = srcSamples[k][1] - tgtSamples[k][1]
-                    error += dx * dx + dy * dy
-                }
+                val error = errorFrom(t * targetArc.segmentLengths[0])
                 if (error < bestError) {
                     bestError = error
-                    bestTarget = rotated
+                    bestSeg = 0
+                    bestT = t
                     bestOffset = t / target.segments.size
+                }
+            }
+
+            // Boundaries alone can miss the true best start on smooth contours: refine inside
+            // the winning segment. This can only lower the measured correspondence error.
+            val winningBase = targetArc.cumulativeLength[bestSeg]
+            val winningLength = targetArc.segmentLengths[bestSeg]
+            for (t in listOf(0.25f, 0.5f, 0.75f)) {
+                val error = errorFrom(winningBase + t * winningLength)
+                if (error < bestError) {
+                    bestError = error
+                    bestT = t
+                    bestOffset = (bestSeg + t) / target.segments.size
                 }
             }
         }
 
-        return Triple(source, bestTarget, bestOffset)
+        val aligned = if (bestSeg == 0 && bestT == 0f) target else target.rotateStart(bestSeg, bestT)
+        return Triple(source, aligned, bestOffset)
+    }
+
+    /** Index of the segment containing normalized arc position [position]. */
+    private fun segmentAtArc(arc: ArcLengthData, position: Float): Int {
+        var lo = 0
+        var hi = arc.segmentLengths.size
+        while (lo < hi) {
+            val mid = (lo + hi) / 2
+            if (arc.cumulativeLength[mid + 1] < position) lo = mid + 1 else hi = mid
+        }
+        return lo.coerceAtMost(arc.segmentLengths.size - 1)
     }
 
     /**
@@ -166,31 +209,35 @@ object ContourAligner {
      */
     internal fun sampleByArcFraction(
         contour: ContourData,
-        arc: com.imorpher.vectormorph.core.geometry.ArcLengthData,
+        arc: ArcLengthData,
         count: Int,
     ): List<FloatArray> {
-        val out = ArrayList<FloatArray>(count)
-        if (arc.totalLength <= 0f || contour.segments.isEmpty()) {
-            repeat(count) { out.add(floatArrayOf(0f, 0f)) }
-            return out
-        }
+        val flat = sampleByArcFractionFlat(contour, arc, count)
+        return List(count) { i -> floatArrayOf(flat[2 * i], flat[2 * i + 1]) }
+    }
+
+    /**
+     * Flat (x0, y0, x1, y1, …) variant of [sampleByArcFraction] used by the alignment hot
+     * path: no per-point object or list allocation.
+     */
+    internal fun sampleByArcFractionFlat(
+        contour: ContourData,
+        arc: ArcLengthData,
+        count: Int,
+    ): FloatArray {
+        val out = FloatArray(count * 2)
+        if (arc.totalLength <= 0f || contour.segments.isEmpty()) return out
         val point = FloatArray(2)
         for (i in 0 until count) {
             val fraction = i.toFloat() / count
             val targetLen = fraction * arc.totalLength
-            // find segment
-            var lo = 0
-            var hi = arc.segmentLengths.size
-            while (lo < hi) {
-                val mid = (lo + hi) / 2
-                if (arc.cumulativeLength[mid + 1] < targetLen) lo = mid + 1 else hi = mid
-            }
-            val segIndex = lo.coerceAtMost(arc.segmentLengths.size - 1)
+            val segIndex = segmentAtArc(arc, targetLen)
             val segStart = arc.cumulativeLength[segIndex]
             val segLen = arc.segmentLengths[segIndex]
             val t = if (segLen <= 1e-6f) 0f else ((targetLen - segStart) / segLen).coerceIn(0f, 1f)
             contour.segments[segIndex].pointAt(t, point)
-            out.add(floatArrayOf(point[0], point[1]))
+            out[2 * i] = point[0]
+            out[2 * i + 1] = point[1]
         }
         return out
     }
@@ -299,6 +346,47 @@ object ContourAligner {
         }
         val encloserWinding = encloser?.let { signedAreaSign(it) } ?: return false
         return encloserWinding != winding
+    }
+
+    /**
+     * Batch form of [isFillRuleHole] over [universe]: measures each contour's bounds and signed
+     * area once, then applies the identical enclosing/relative-winding rule. The planner calls
+     * this per path side, where the per-contour checks would otherwise re-measure every contour
+     * for every candidate encloser.
+     */
+    internal fun anyFillRuleHole(universe: List<ContourData>): Boolean {
+        if (universe.size < 2) return false
+        val n = universe.size
+        val boxes = Array(n) { bounds(universe[it]) }
+        val areas = FloatArray(n) { signedArea(universe[it]) }
+        val signs = IntArray(n) {
+            val area = areas[it]
+            if (area > AREA_EPSILON) 1 else if (area < -AREA_EPSILON) -1 else 0
+        }
+        for (i in 0 until n) {
+            val winding = signs[i]
+            if (winding == 0) continue
+            val b = boxes[i]
+            var encloserSign = 0
+            var encloserArea = Float.MAX_VALUE
+            for (j in 0 until n) {
+                // The standalone check skips the *same instance*, not merely the same index.
+                if (universe[j] === universe[i]) continue
+                val ob = boxes[j]
+                val contains = ob[0] - CONTAINMENT_EPSILON <= b[0] &&
+                    ob[1] - CONTAINMENT_EPSILON <= b[1] &&
+                    ob[2] + CONTAINMENT_EPSILON >= b[2] &&
+                    ob[3] + CONTAINMENT_EPSILON >= b[3]
+                if (!contains) continue
+                val area = kotlin.math.abs(areas[j])
+                if (area > AREA_EPSILON && area < encloserArea) {
+                    encloserArea = area
+                    encloserSign = signs[j]
+                }
+            }
+            if (encloserSign != 0 && encloserSign != winding) return true
+        }
+        return false
     }
 
     /** +1 clockwise on screen, -1 counter-clockwise, 0 degenerate (area under the epsilon). */

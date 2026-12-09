@@ -12,6 +12,9 @@ package com.imorpher.vectormorph.core.geometry
  */
 object Subdivider {
 
+    /** Samples per segment used by the arc-length tables behind [equalize] and splits. */
+    private const val ARC_SAMPLES = 24
+
     /**
      * Brings [contour] to exactly [target] segments, distributing splits by arc length.
      * Returns the original instance when already compatible.
@@ -21,7 +24,10 @@ object Subdivider {
         if (target <= 0 || current == target || current == 0) return contour
         require(target >= current) { "Cannot reduce segments ($current → $target) without geometry loss" }
 
-        val arc = measureContour(contour, samplesPerSegment = 12)
+        // Measure once at the same resolution the splits use, then reuse each segment's
+        // cumulative-length table instead of re-sampling every split (previously 24 samples
+        // per piece on top of this measurement).
+        val arc = measureContour(contour, samplesPerSegment = ARC_SAMPLES)
         val counts = allocateCounts(arc.segmentLengths, arc.totalLength, target)
 
         val out = ArrayList<Cubic>(target)
@@ -30,7 +36,7 @@ object Subdivider {
             if (k <= 1) {
                 out.add(seg)
             } else {
-                out.addAll(splitByArcLength(seg, k))
+                splitByArcLengthInto(seg, k, arc.segmentSampleCumulative[i], out)
             }
         }
         return ContourData(out, contour.closed)
@@ -43,32 +49,41 @@ object Subdivider {
      */
     fun splitByArcLength(seg: Cubic, k: Int): List<Cubic> {
         if (k <= 1) return listOf(seg)
-        // 1) build an arc-length table for this single segment
-        val samples = 24
-        val xs = FloatArray(samples + 1)
-        val ys = FloatArray(samples + 1)
-        val cum = FloatArray(samples + 1)
-        val p = FloatArray(2)
-        var total = 0f
-        for (i in 0..samples) {
-            seg.pointAt(i.toFloat() / samples, p)
-            xs[i] = p[0]; ys[i] = p[1]
-            if (i > 0) {
-                val dx = xs[i] - xs[i - 1]; val dy = ys[i] - ys[i - 1]
-                total += kotlin.math.sqrt(dx * dx + dy * dy)
-            }
-            cum[i] = total
+        val pieces = ArrayList<Cubic>(k)
+        splitByArcLengthInto(seg, k, sampleCumulativeLengths(seg, ARC_SAMPLES), pieces)
+        return pieces
+    }
+
+    /**
+     * Appends [k] exact pieces of [seg] to [out], cutting at equal arc fractions read from
+     * [cumulative] (the segment's sampled cumulative lengths, starting at 0).
+     */
+    internal fun splitByArcLengthInto(
+        seg: Cubic,
+        k: Int,
+        cumulative: FloatArray,
+        out: MutableList<Cubic>,
+    ) {
+        if (k <= 1) {
+            out.add(seg)
+            return
         }
-        // 2) find parameters at equal arc fractions
+        val samples = cumulative.size - 1
+        if (samples <= 0) {
+            out.add(seg)
+            return
+        }
+        val total = cumulative[samples]
+        // 1) find parameters at equal arc fractions
         val params = FloatArray(k + 1)
         params[0] = 0f; params[k] = 1f
         var sampleIdx = 0
         for (j in 1 until k) {
             val targetLen = total * j / k
-            while (sampleIdx < samples && cum[sampleIdx + 1] < targetLen) sampleIdx++
-            val seg0 = cum[sampleIdx]
-            val seg1 = cum[sampleIdx + 1]
-            val localT = if (seg1 - seg0 <= 1e-9f) 0f else (targetLen - seg0) / (seg1 - seg0)
+            while (sampleIdx < samples && cumulative[sampleIdx + 1] < targetLen) sampleIdx++
+            val before = cumulative[sampleIdx]
+            val after = cumulative[sampleIdx + 1]
+            val localT = if (after - before <= 1e-9f) 0f else (targetLen - before) / (after - before)
             val globalIdx = sampleIdx.toFloat() + localT
             params[j] = (globalIdx / samples).coerceIn(0f, 1f)
         }
@@ -76,19 +91,32 @@ object Subdivider {
         for (j in 1 until params.size) {
             if (params[j] <= params[j - 1]) params[j] = (params[j - 1] + 1e-4f).coerceAtMost(1f)
         }
-        // 3) exact sequential splits
-        val pieces = ArrayList<Cubic>(k)
+        // 2) exact sequential splits
         var remainder = seg
         var consumed = 0f
         for (j in 1 until k) {
             val localT = if (params[j] >= 1f) 1f else (params[j] - consumed) / (1f - consumed)
             val (left, right) = remainder.split(localT.coerceIn(0f, 1f))
-            pieces.add(left)
+            out.add(left)
             remainder = right
             consumed = params[j]
         }
-        pieces.add(remainder)
-        return pieces
+        out.add(remainder)
+    }
+
+    /** Cumulative sampled arc length of one segment (`cumulative[0] == 0`). */
+    private fun sampleCumulativeLengths(seg: Cubic, samples: Int): FloatArray {
+        val cumulative = FloatArray(samples + 1)
+        var total = 0f
+        var px = seg.x0; var py = seg.y0
+        var index = 1
+        seg.samplePoints(samples, includeStart = false) { x, y ->
+            val dx = x - px; val dy = y - py
+            total += kotlin.math.sqrt(dx * dx + dy * dy)
+            cumulative[index++] = total
+            px = x; py = y
+        }
+        return cumulative
     }
 
     /**

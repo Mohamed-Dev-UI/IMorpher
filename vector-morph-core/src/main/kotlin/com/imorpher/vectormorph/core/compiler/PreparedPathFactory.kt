@@ -6,10 +6,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import com.imorpher.vectormorph.core.geometry.ArcLengthData
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.geometry.arcFractionNear
-import com.imorpher.vectormorph.core.geometry.bounds
-import com.imorpher.vectormorph.core.geometry.centroid
-import com.imorpher.vectormorph.core.geometry.measureContour
-import com.imorpher.vectormorph.core.geometry.signedArea
+import com.imorpher.vectormorph.core.geometry.measureContourMetrics
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.PreparedPath
@@ -61,22 +58,23 @@ internal object PreparedPathFactory {
         var cWeight = 0f
 
         for ((i, c) in contours.withIndex()) {
-            val b = bounds(c)
+            // One sampled pass yields bounds, winding, length and centroid together.
+            val metrics = measureContourMetrics(c)
+            val b = metrics.bounds
             if (b[0] < minX) minX = b[0]
             if (b[1] < minY) minY = b[1]
             if (b[2] > maxX) maxX = b[2]
             if (b[3] > maxY) maxY = b[3]
-            val area = signedArea(c)
+            val area = metrics.signedArea
             sumArea += abs(area)
-            val arc = measureContour(c)
+            val arc = metrics.arc
             contourLens[i] = arc.totalLength
             sumLen += arc.totalLength
             windings[i] = if (area > 1e-6f) 1 else if (area < -1e-6f) -1 else 0
             arcs.add(arc)
-            val ctr = centroid(c)
             val w = abs(area).coerceAtLeast(1e-3f)
-            cx += ctr[0] * w
-            cy += ctr[1] * w
+            cx += metrics.centroidX * w
+            cy += metrics.centroidY * w
             cWeight += w
         }
         if (cWeight > 0f) {

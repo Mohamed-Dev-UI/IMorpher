@@ -80,14 +80,13 @@ class ContourData(
 fun signedArea(contour: ContourData, samplesPerSegment: Int = 8): Float {
     if (contour.segments.isEmpty()) return 0f
     var sum = 0f
-    val buf = FloatArray(2 * (samplesPerSegment + 1))
     var prevX = 0f; var prevY = 0f
     var first = true
+    val buf = FloatArray(2 * (samplesPerSegment + 1))
     for (seg in contour.segments) {
         val n = flattenCubic(seg, buf, 0, samplesPerSegment, includeStart = true)
-        // n is the point count; the buffer holds 2 floats per point.
-        for (pointIndex in 0 until n) {
-            val x = buf[2 * pointIndex]; val y = buf[2 * pointIndex + 1]
+        for (j in 0 until n) {
+            val x = buf[2 * j]; val y = buf[2 * j + 1]
             if (!first) sum += prevX * y - x * prevY
             prevX = x; prevY = y
             first = false
@@ -127,8 +126,8 @@ fun centroid(contour: ContourData, samplesPerSegment: Int = 8): FloatArray {
     val buf = FloatArray(2 * (samplesPerSegment + 1))
     for (seg in contour.segments) {
         val m = flattenCubic(seg, buf, 0, samplesPerSegment, includeStart = true)
-        for (i in 0 until m) {
-            sumX += buf[2 * i]; sumY += buf[2 * i + 1]; n++
+        for (j in 0 until m) {
+            sumX += buf[2 * j]; sumY += buf[2 * j + 1]; n++
         }
     }
     if (n == 0) return floatArrayOf(0f, 0f)
@@ -200,6 +199,8 @@ fun measureContour(contour: ContourData, samplesPerSegment: Int = 16): ArcLength
     val cumulative = FloatArray(n + 1)
     val sampledCumulative = ArrayList<FloatArray>(n)
     var total = 0f
+    // Flattening into one reused buffer before summing keeps the polynomial evaluation and
+    // the length accumulation as two tight loops; fusing them was measurably slower.
     val buf = FloatArray(2 * (samplesPerSegment + 1))
     for ((i, seg) in contour.segments.withIndex()) {
         val m = flattenCubic(seg, buf, 0, samplesPerSegment, includeStart = true)
@@ -219,6 +220,116 @@ fun measureContour(contour: ContourData, samplesPerSegment: Int = 16): ArcLength
         cumulative[i + 1] = total
     }
     return ArcLengthData(segLens, cumulative, total, sampledCumulative)
+}
+
+/**
+ * Every planning feature of one contour, computed in a single sampled pass: arc-length tables,
+ * exact control-point bounds, signed area and centroid.
+ *
+ * The standalone [measureContour]/[signedArea]/[centroid]/[bounds] helpers each walk the
+ * contour separately; measuring a whole icon with all four used to sample every segment three
+ * times. This class keeps the exact same values (area/centroid at 8 samples per segment,
+ * arc length at [samplesPerSegment]) while halving that work, and is the preferred form for
+ * compilation and planning.
+ */
+class ContourMetrics(
+    val arc: ArcLengthData,
+    /** (minX, minY, maxX, maxY) from the cubic control points, same as [bounds]. */
+    val bounds: FloatArray,
+    /** Shoelace area, same as [signedArea] at 8 samples per segment. */
+    val signedArea: Float,
+    /** Polygon centroid, same as [centroid] at 8 samples per segment. */
+    val centroidX: Float,
+    val centroidY: Float,
+)
+
+/**
+ * Computes [ContourMetrics] in one pass. [samplesPerSegment] must be a multiple of 8 so the
+ * area/centroid samples coincide exactly with the standalone helpers' 8-step sampling.
+ */
+fun measureContourMetrics(contour: ContourData, samplesPerSegment: Int = 16): ContourMetrics {
+    require(samplesPerSegment >= 8 && samplesPerSegment % 8 == 0) {
+        "samplesPerSegment must be a multiple of 8 for combined contour metrics"
+    }
+    val n = contour.segments.size
+    if (n == 0) {
+        return ContourMetrics(
+            ArcLengthData(FloatArray(0), FloatArray(1), 0f, emptyList()),
+            floatArrayOf(0f, 0f, 0f, 0f), 0f, 0f, 0f,
+        )
+    }
+
+    var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
+    var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
+    for (seg in contour.segments) {
+        if (seg.x0 < minX) minX = seg.x0
+        if (seg.y0 < minY) minY = seg.y0
+        if (seg.x1 < minX) minX = seg.x1
+        if (seg.y1 < minY) minY = seg.y1
+        if (seg.x2 < minX) minX = seg.x2
+        if (seg.y2 < minY) minY = seg.y2
+        if (seg.x3 < minX) minX = seg.x3
+        if (seg.y3 < minY) minY = seg.y3
+        if (seg.x0 > maxX) maxX = seg.x0
+        if (seg.y0 > maxY) maxY = seg.y0
+        if (seg.x1 > maxX) maxX = seg.x1
+        if (seg.y1 > maxY) maxY = seg.y1
+        if (seg.x2 > maxX) maxX = seg.x2
+        if (seg.y2 > maxY) maxY = seg.y2
+        if (seg.x3 > maxX) maxX = seg.x3
+        if (seg.y3 > maxY) maxY = seg.y3
+    }
+
+    val segLens = FloatArray(n)
+    val cumulative = FloatArray(n + 1)
+    val sampledCumulative = ArrayList<FloatArray>(n)
+    var total = 0f
+    var areaSum = 0f
+    var prevX = 0f; var prevY = 0f
+    var firstAreaPoint = true
+    var centroidX = 0f; var centroidY = 0f; var centroidCount = 0
+    val stride = samplesPerSegment / 8
+    val buf = FloatArray(2 * (samplesPerSegment + 1))
+
+    for ((index, seg) in contour.segments.withIndex()) {
+        val m = flattenCubic(seg, buf, 0, samplesPerSegment, includeStart = true)
+        // Arc length first, then the 8-sample features — both read the same flattened points.
+        var len = 0f
+        val localCumulative = FloatArray(m)
+        var px = buf[0]; var py = buf[1]
+        for (j in 1 until m) {
+            val x = buf[2 * j]; val y = buf[2 * j + 1]
+            val dx = x - px; val dy = y - py
+            len += sqrt(dx * dx + dy * dy)
+            localCumulative[j] = len
+            px = x; py = y
+        }
+        sampledCumulative.add(localCumulative)
+        segLens[index] = len
+        total += len
+        cumulative[index + 1] = total
+
+        var j = 0
+        while (j < m) {
+            val x = buf[2 * j]; val y = buf[2 * j + 1]
+            if (!firstAreaPoint) areaSum += prevX * y - x * prevY
+            prevX = x; prevY = y
+            firstAreaPoint = false
+            centroidX += x; centroidY += y; centroidCount++
+            j += stride
+        }
+    }
+
+    if (!contour.closed) {
+        areaSum += prevX * contour.segments[0].y0 - contour.segments[0].x0 * prevY
+    }
+    return ContourMetrics(
+        arc = ArcLengthData(segLens, cumulative, total, sampledCumulative),
+        bounds = floatArrayOf(minX, minY, maxX, maxY),
+        signedArea = areaSum * 0.5f,
+        centroidX = if (centroidCount == 0) 0f else centroidX / centroidCount,
+        centroidY = if (centroidCount == 0) 0f else centroidY / centroidCount,
+    )
 }
 
 /**

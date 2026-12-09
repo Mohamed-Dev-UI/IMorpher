@@ -38,11 +38,14 @@ internal object Assignment {
         fun costAt(rowIndex: Int, colIndex: Int): Double =
             if (transposed) cost[colIndex][rowIndex].toDouble() else cost[rowIndex][colIndex].toDouble()
 
+        // Scratch buffers hoisted out of the row loop; every row starts from a clean slate.
+        val minv = DoubleArray(m + 1)
+        val used = BooleanArray(m + 1)
         for (i in 1..n) {
             p[0] = i
             var j0 = 0
-            val minv = DoubleArray(m + 1) { Double.MAX_VALUE }
-            val used = BooleanArray(m + 1)
+            java.util.Arrays.fill(minv, Double.MAX_VALUE)
+            java.util.Arrays.fill(used, false)
             do {
                 used[j0] = true
                 val i0 = p[j0]

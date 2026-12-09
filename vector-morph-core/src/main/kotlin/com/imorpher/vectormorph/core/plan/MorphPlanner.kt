@@ -4,9 +4,8 @@ import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.PlanningKey
 import com.imorpher.vectormorph.core.model.planningKey
 import com.imorpher.vectormorph.core.geometry.ContourData
-import com.imorpher.vectormorph.core.geometry.bounds
-import com.imorpher.vectormorph.core.geometry.centroid
 import com.imorpher.vectormorph.core.geometry.measureContour
+import com.imorpher.vectormorph.core.geometry.measureContourMetrics
 import com.imorpher.vectormorph.core.geometry.signedArea
 import com.imorpher.vectormorph.core.geometry.arcFractionNear
 import com.imorpher.vectormorph.core.geometry.Subdivider
@@ -198,18 +197,18 @@ object MorphPlanner {
             val windings = IntArray(contours.size)
             val arcs = ArrayList<com.imorpher.vectormorph.core.geometry.ArcLengthData>(contours.size)
             for ((index, contour) in contours.withIndex()) {
-                val b = bounds(contour)
+                val metrics = measureContourMetrics(contour)
+                val b = metrics.bounds
                 minX = minOf(minX, b[0]); minY = minOf(minY, b[1])
                 maxX = maxOf(maxX, b[2]); maxY = maxOf(maxY, b[3])
-                val signed = com.imorpher.vectormorph.core.geometry.signedArea(contour)
+                val signed = metrics.signedArea
                 val absolute = abs(signed)
                 area += absolute
                 windings[index] = if (signed > 1e-6f) 1 else if (signed < -1e-6f) -1 else 0
-                val arc = measureContour(contour)
+                val arc = metrics.arc
                 arcs.add(arc); contourLengths[index] = arc.totalLength; length += arc.totalLength
-                val center = centroid(contour)
                 val w = absolute.coerceAtLeast(1e-3f)
-                cx += center[0] * w; cy += center[1] * w; weight += w
+                cx += metrics.centroidX * w; cy += metrics.centroidY * w; weight += w
             }
             if (weight > 0f) { cx /= weight; cy /= weight }
             val pathBounds = if (contours.isEmpty()) floatArrayOf(0f, 0f, 0f, 0f)
@@ -387,11 +386,16 @@ object MorphPlanner {
         // stop cancelling — the icon tears into solid lumps at the morph endpoints. Such
         // paths therefore morph all-or-nothing: either every contour finds a partner, or
         // the whole path fades through the unmatched-contour legs.
-        if (hasFillRuleHole(f.contours) || hasFillRuleHole(t.contours)) {
+        //
+        // Hole detection measures every contour against every other, so evaluate each side
+        // once and reuse the answer for the completeness check and the winding guard below.
+        val fromHasHole = hasFillRuleHole(f.contours)
+        val toHasHole = hasFillRuleHole(t.contours)
+        if (fromHasHole || toHasHole) {
             val fromComplete = f.contours.isEmpty() || contourMatches.size == f.contours.size
             val toComplete = t.contours.isEmpty() || contourMatches.size == t.contours.size
-            val fromOk = !hasFillRuleHole(f.contours) || fromComplete
-            val toOk = !hasFillRuleHole(t.contours) || toComplete
+            val fromOk = !fromHasHole || fromComplete
+            val toOk = !toHasHole || toComplete
             if (!fromOk || !toOk) contourMatches = emptyList()
         }
         if (f.contours.size != t.contours.size) {
@@ -409,8 +413,7 @@ object MorphPlanner {
         // contour (to untwist against its source partner) would break parity against the
         // preserved holes, and flipping holes alone breaks it the other way. Endpoint
         // fill-rule integrity wins over twist-free correspondence under AUTO.
-        val preserveTargetWinding = config.pathDirection == PathDirectionStrategy.AUTO &&
-            t.contours.any { ContourAligner.isFillRuleHole(it, t.contours) }
+        val preserveTargetWinding = config.pathDirection == PathDirectionStrategy.AUTO && toHasHole
 
         val matchedFrom = BooleanArray(f.contours.size)
         val matchedTo = BooleanArray(t.contours.size)
@@ -460,7 +463,7 @@ object MorphPlanner {
 
     /** Whether any closed contour of the set winds opposite to its enclosing contour. */
     private fun hasFillRuleHole(contours: List<ContourData>): Boolean =
-        contours.any { ContourAligner.isFillRuleHole(it, contours) }
+        ContourAligner.anyFillRuleHole(contours)
 
     /**
      * Minimum-cost contour assignment by centroid/area/length (exact for small multi-contour
@@ -469,28 +472,35 @@ object MorphPlanner {
      */
     private fun matchContours(from: List<ContourData>, to: List<ContourData>): List<Pair<Int, Int>> {
         if (from.isEmpty() || to.isEmpty()) return emptyList()
+        // Every feature the assignment needs comes from one sampled pass per contour.
+        val fromMetrics = from.map { measureContourMetrics(it) }
+        val toMetrics = to.map { measureContourMetrics(it) }
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-        (from + to).forEach { contour ->
-            val b = bounds(contour)
+        for (metrics in fromMetrics) {
+            val b = metrics.bounds
+            minX = minOf(minX, b[0]); minY = minOf(minY, b[1])
+            maxX = maxOf(maxX, b[2]); maxY = maxOf(maxY, b[3])
+        }
+        for (metrics in toMetrics) {
+            val b = metrics.bounds
             minX = minOf(minX, b[0]); minY = minOf(minY, b[1])
             maxX = maxOf(maxX, b[2]); maxY = maxOf(maxY, b[3])
         }
         val diagonal = hypot(maxX - minX, maxY - minY).coerceAtLeast(1e-4f)
-        val fromLengths = from.map(::measureContour)
-        val toLengths = to.map(::measureContour)
-        val fromAreas = from.map { abs(com.imorpher.vectormorph.core.geometry.signedArea(it)) }
-        val toAreas = to.map { abs(com.imorpher.vectormorph.core.geometry.signedArea(it)) }
-        val fromCentroids = from.map(::centroid)
-        val toCentroids = to.map(::centroid)
 
         fun contourCost(fi: Int, ti: Int): Float {
-            val dx = fromCentroids[fi][0] - toCentroids[ti][0]
-            val dy = fromCentroids[fi][1] - toCentroids[ti][1]
+            val fromMetric = fromMetrics[fi]
+            val toMetric = toMetrics[ti]
+            val fromArea = abs(fromMetric.signedArea)
+            val toArea = abs(toMetric.signedArea)
+            val dx = fromMetric.centroidX - toMetric.centroidX
+            val dy = fromMetric.centroidY - toMetric.centroidY
             val centerCost = (hypot(dx, dy) / diagonal).coerceAtMost(2f)
-            val areaCost = abs(fromAreas[fi] - toAreas[ti]) / maxOf(fromAreas[fi], toAreas[ti], 1e-3f)
-            val lengthCost = abs(fromLengths[fi].totalLength - toLengths[ti].totalLength) /
-                maxOf(fromLengths[fi].totalLength, toLengths[ti].totalLength, 1e-3f)
+            val areaCost = abs(fromArea - toArea) / maxOf(fromArea, toArea, 1e-3f)
+            val fromLength = fromMetric.arc.totalLength
+            val toLength = toMetric.arc.totalLength
+            val lengthCost = abs(fromLength - toLength) / maxOf(fromLength, toLength, 1e-3f)
             val closureCost = if (from[fi].closed == to[ti].closed) 0f else 0.75f
             return centerCost * 0.48f + areaCost * 0.27f + lengthCost * 0.2f + closureCost * 0.05f
         }

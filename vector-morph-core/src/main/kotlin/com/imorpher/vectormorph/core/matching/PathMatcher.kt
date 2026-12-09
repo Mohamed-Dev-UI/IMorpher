@@ -329,10 +329,18 @@ object PathMatcher {
         return if (union <= 0f) 0f else (inter / union).coerceIn(0f, 1f)
     }
 
+    /** Bounds diagonal of a single path (1 for an empty one) — the diag of a one-path vector. */
+    private fun pathDiagonal(path: PreparedPath): Float {
+        if (path.isEmpty) return 1f
+        val w = path.bounds[2] - path.bounds[0]
+        val h = path.bounds[3] - path.bounds[1]
+        return sqrt(w * w + h * h)
+    }
+
     /** Per-pair quality score: 1 − cost, with structural bonuses/penalties. */
     fun scorePair(f: PreparedPath?, t: PreparedPath?): Float {
         if (f == null || t == null) return 0f
-        val diag = maxOf(fromVectorDiag(listOf(f)), fromVectorDiag(listOf(t))).coerceAtLeast(1f)
+        val diag = maxOf(pathDiagonal(f), pathDiagonal(t)).coerceAtLeast(1f)
         val cost = geometryCost(f, t, diag)
         var score = 1f - cost
         // penalize style jumps (solid ↔ gradient are crossfaded, not morphed)

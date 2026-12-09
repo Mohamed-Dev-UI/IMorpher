@@ -5,6 +5,33 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- Planning is substantially faster and allocates less. AUTO start-point alignment now scores
+  candidate rotations by shifting the target's arc-length walk instead of re-measuring a
+  rotated contour per candidate; contour features (bounds, winding, length, centroid) are
+  gathered in one sampled pass; fill-rule hole detection measures each contour once per side;
+  the assignment solver reuses scratch buffers; and path-pair scoring no longer builds
+  throwaway vectors. On the JVM core benchmark (identical harness, medians of five alternating
+  runs), typical AUTO planning is 2.16× faster with 5.3× less allocation, large 10-path
+  planning is 2.53× faster, and 48-segment AUTO alignment is 9.37× faster. See
+  [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+- `Subdivider.equalize` measures the contour once at split resolution and reuses each segment's
+  cumulative-length table, removing duplicate sampling. Equalization is ~1.4× faster and split
+  allocation drops by ~20%; the finer 24-sample measurement also distributes split counts more
+  accurately on non-uniform contours.
+- `measureContourMetrics` replaces separate bounds/area/centroid/arc-length passes in the
+  compiler and planner. It is value-identical to the standalone helpers (guarded by
+  `FastPathEquivalenceTest`) and cuts feature measurement from ~12.0 µs to ~8.0 µs per dense
+  contour on the JVM benchmark.
+
+### Fixed
+- The JVM core benchmark warms by time and uses time-based batches, so it reports steady-state
+  C2 performance instead of interpreted/C1 code whose apparent speed depended on benchmark
+  order. Added equivalence tests for the combined contour metrics, batched hole detection, and
+  the optimized AUTO alignment.
+
 ## [0.3.0] — 2026-11-22
 
 Behavior and reference docs: [docs/CONFIGURATION.md](docs/CONFIGURATION.md),

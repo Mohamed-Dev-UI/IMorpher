@@ -2,6 +2,7 @@ package com.imorpher.vectormorph.core.matching
 
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.geometry.Cubic
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,5 +65,31 @@ class ContourAlignerTest {
         val island = square(6f, 6f, 14f, 14f, clockwise = true)
         val universe = listOf(outer, island)
         assertFalse(ContourAligner.isFillRuleHole(island, universe))
+    }
+
+    @Test
+    fun batchHoleCheckMatchesPerContourCheck() {
+        val outer = square(0f, 0f, 20f, 20f, clockwise = true)
+        val hole = square(5f, 5f, 15f, 15f, clockwise = false)
+        val island = square(8f, 8f, 12f, 12f, clockwise = true)
+        val separate = square(30f, 0f, 40f, 10f, clockwise = false)
+        val universes = listOf(
+            emptyList(),
+            listOf(outer),
+            listOf(outer, hole),
+            listOf(outer, hole, island),
+            listOf(outer, hole, island, separate),
+            // Repeated instances must not count as enclosers of themselves; batch and
+            // per-contour checks both skip by object identity, not by index.
+            listOf(outer, hole, hole),
+        )
+        for (universe in universes) {
+            val expected = universe.any { ContourAligner.isFillRuleHole(it, universe) }
+            assertEquals(
+                "batch check must match per-contour checks for ${universe.size} contours",
+                expected,
+                ContourAligner.anyFillRuleHole(universe),
+            )
+        }
     }
 }
