@@ -20,6 +20,9 @@ local.properties
 *.ap_
 *.aab
 
+# Local OpenCode conversation attachments
+/.cloud-attachments/
+
 # Project exclude paths
 /vector-morph-compose/build/
 /vector-morph-core/build/
