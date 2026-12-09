@@ -58,12 +58,16 @@ fun MorphingContent(
 
     var settledTarget by remember { mutableStateOf(target) }
     var settledContent by remember { mutableStateOf(to) }
-    var animating by remember { mutableStateOf(false) }
-    val progress = remember { Animatable(1f) }
+    // One Animatable per target: when the target changes the timeline restarts from 0 (morphing
+    // from the last settled content), so the new content is never flashed at progress 1 before
+    // the morph begins. When target == settledTarget the slot is already settled at progress 1.
+    val progress = remember(target) {
+        Animatable(if (target == settledTarget) 1f else 0f)
+    }
     val currentTo by rememberUpdatedState(to)
 
     MorphContent(
-        progress = if (animating) progress.value.coerceIn(0f, 1f) else 1f,
+        progress = if (target == settledTarget) 1f else progress.value.coerceIn(0f, 1f),
         modifier = modifier,
         transition = renderTransition,
         contentAlignment = contentAlignment,
@@ -74,10 +78,9 @@ fun MorphingContent(
 
     LaunchedEffect(target) {
         if (target == settledTarget) return@LaunchedEffect
-        // A retarget cancels this effect and restarts it from `settledContent`, which is only
-        // ever advanced after a transition settles — the documented restart-from-last-settled rule.
+        // A retarget restarts from the last settled content: progress starts at 0 and animates
+        // to 1. `settledTarget`/`settledContent` only advance once the transition settles.
         progress.snapTo(0f)
-        animating = true
         when (preference) {
             MotionPreference.INSTANT -> progress.snapTo(1f)
             MotionPreference.REDUCED -> progress.animateTo(1f, tween(120))
@@ -85,6 +88,5 @@ fun MorphingContent(
         }
         settledTarget = target
         settledContent = currentTo
-        animating = false
     }
 }

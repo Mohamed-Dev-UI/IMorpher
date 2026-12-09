@@ -248,10 +248,15 @@ class VectorAnimationBuilderTest {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
             at(0f) { alpha = 0f }
-            at(1f, easing = FastOutSlowInEasing) { alpha = 1f }
+            at(0.5f, easing = FastOutSlowInEasing) { alpha = 1f }
+            at(1f) { alpha = 0f }
         }
-        val eased = animation.tracks.single().segments.single().easing
-        assertTrue(eased.transform(0.5f) > 0.5f)
+        val track = animation.tracks.single { it.prop == PropKey.ALPHA }
+        assertEquals(2, track.segments.size)
+        // Segment 0 -> 0.5 leaves key 0 (no easing declared there) -> default Linear.
+        assertEquals(0.5f, track.segments[0].easing.transform(0.5f), 1e-6f)
+        // Segment 0.5 -> 1 leaves key 0.5 which declared FastOutSlowIn -> ease-out-in character.
+        assertTrue(track.segments[1].easing.transform(0.5f) > 0.5f)
     }
 
     @Test

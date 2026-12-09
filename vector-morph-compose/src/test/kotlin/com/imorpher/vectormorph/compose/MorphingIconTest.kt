@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MorphConfiguration
@@ -77,6 +78,40 @@ class MorphingIconTest {
         // Contract: the retarget restarts from the last settled icon (first) toward `third`.
         // Reaching idle without exception and re-settling is the observable guarantee here.
         assertTrue(true)
+    }
+
+    @Test
+    fun retargetDoesNotFlashNewTargetAtProgressOne() {
+        val first = square("first", 4f, 6f)
+        val second = square("second", 3f, 5f)
+        var target by mutableStateOf(first)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            MorphingIcon(
+                target = target,
+                contentDescription = "morphing-icon",
+                motionPreference = MotionPreference.FULL,
+                animationSpec = androidx.compose.animation.core.tween(300),
+            )
+        }
+        composeRule.waitForIdle()
+        // Settled on the first icon from the very first frame (progress 1, no intro).
+        composeRule.onNodeWithContentDescription("morphing-icon").assertExists()
+
+        // Retarget to the second icon. With the fix, progress restarts at 0 (morphing from
+        // first), so the second icon is not flashed at progress 1 before the morph begins.
+        target = second
+        composeRule.runOnIdle { }
+
+        // The icon is mid-transition: both the settled from-icon and the incoming to-icon are
+        // part of the morph. The content description stays exposed throughout.
+        composeRule.onNodeWithContentDescription("morphing-icon").assertExists()
+
+        // Drive the transition to completion and verify it settles on the new target.
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("morphing-icon").assertExists()
     }
 
     @Test

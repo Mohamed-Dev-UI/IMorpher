@@ -36,6 +36,17 @@ class SpringAndCodecTest {
     }
 
     @Test
+    fun springEasingHasNoVisibleEndJump() {
+        val spring = SpringEasing.MediumBouncy
+        assertEquals(1f, spring.transform(1f), 1e-6f)
+        // The value a hair before the end must not snap away from the end value: the
+        // left-hand limit at fraction 1 must match transform(1) within a hair, otherwise
+        // the last frame of a spring-driven transition visibly jumps.
+        val jump = spring.transform(1f) - spring.transform(0.999f)
+        assertTrue("spring end jump $jump: transform(0.999)=${spring.transform(0.999f)} transform(1)=${spring.transform(1f)}", jump < 0.005f)
+    }
+
+    @Test
     fun underdampedSpringOvershootsThenSettles() {
         val spring = SpringEasing(dampingRatio = 0.4f, stiffness = 200f)
         var peak = 0f

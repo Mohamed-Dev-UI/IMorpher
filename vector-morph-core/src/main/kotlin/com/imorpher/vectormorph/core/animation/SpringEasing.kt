@@ -55,6 +55,10 @@ class SpringEasing(
             val value = springValueAt(simT, omega, zeta, samples)
             table[i] = value
         }
+        // Force the final sample to exactly 1 so there is no end snap: transform(1) returns 1
+        // and the interpolated value just before it converges to 1 as well, instead of stopping
+        // within `visibilityThreshold` of the target and jumping on the last frame.
+        table[samples] = 1f
     }
 
     /**

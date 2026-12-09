@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   C2 performance instead of interpreted/C1 code whose apparent speed depended on benchmark
   order. Added equivalence tests for the combined contour metrics, batched hole detection, and
   the optimized AUTO alignment.
+- Keyframe easing now applies to the segment **leaving** the key (matching the field comment and
+  `TIMELINE-DSL.md`), not the segment entering it. `keyframeEasings[t]` drives `t → t+1`.
+- `AnimationTarget.PathIndex` matches the source (declaration) index only. Previously it also
+  matched the target index, so after reordered matching a source-index track could animate the
+  wrong pair.
+- `SpringEasing.transform` no longer snaps at fraction ≥ 1: the last baked sample is forced to
+  exactly 1, so there is no visible end jump between the interpolated pre-end value and `1`.
+- `MorphingIcon` and `MorphingContent` no longer flash the new target at progress 1 for one
+  frame on retarget. Progress restarts at 0 (morphing from the last settled target) and
+  `displayed`/`settledTarget` only advances once the transition settles.
 
 ## [0.3.0] — 2026-11-22
 

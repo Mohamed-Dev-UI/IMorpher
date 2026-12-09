@@ -339,7 +339,10 @@ class VectorAnimationBuilder internal constructor() {
                             t0, t1,
                             keyframes.getValue(t0).getValue(prop),
                             keyframes.getValue(t1).getValue(prop),
-                            keyframeEasings[t1] ?: defaultEasing,
+                            // The easing declared at a key applies to the segment LEAVING that
+                            // key (t0 -> t1), not the one entering it. See TIMELINE-DSL.md and
+                            // the builder field comment on [keyframeEasings].
+                            keyframeEasings[t0] ?: defaultEasing,
                         )
                     )
                 }

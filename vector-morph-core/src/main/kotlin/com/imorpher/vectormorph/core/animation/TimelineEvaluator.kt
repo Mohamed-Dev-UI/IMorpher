@@ -146,7 +146,9 @@ class TimelineEvaluator(
             is AnimationTarget.Vector -> IntArray(0)
             is AnimationTarget.AllPaths -> IntArray(plan.pairs.size) { it }
             is AnimationTarget.PathIndex -> plan.pairs.indices.filter { i ->
-                plan.pairs[i].fromPath?.index == target.index || plan.pairs[i].toPath?.index == target.index
+                // PathIndex targets the source (declaration) index only. Matching the target
+                // index too would animate the wrong pair after reordered matching.
+                plan.pairs[i].fromPath?.index == target.index
             }.toIntArray()
             is AnimationTarget.Path -> {
                 val matching = ArrayList<Int>(4)

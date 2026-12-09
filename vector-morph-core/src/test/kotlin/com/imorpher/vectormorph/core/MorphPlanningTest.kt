@@ -291,6 +291,30 @@ class MorphPlanningTest {
     }
 
     @Test
+    fun pathIndexMatchesSourceIndexOnlyNotTargetIndex() {
+        // from and to declare paths in different orders; the planner matches by name so
+        // pair 0 is (from.index=0 -> to.index=1) and pair 1 is (from.index=1 -> to.index=0).
+        // pathIndex(0) must target the source index (pair 0 only), never the target index.
+        val from = VectorCompiler.compile(vector("reordered", "alpha" to triangle(), "beta" to line()))
+        val to = VectorCompiler.compile(vector("reordered", "beta" to triangle(), "alpha" to line()))
+        val plan = MorphPlanner.plan(from, to)
+        val animation = VectorAnimation {
+            defaultEasing(LinearEasing)
+            pathIndex(0) { alpha(from = 0f, to = 1f) }
+        }
+        val frame = EvaluatedFrame(plan)
+
+        TimelineEvaluator(
+            animation, plan, ColorInterpolationSpace.SRGB, timingMode = TimingMode.UNIFORM,
+        ).evaluate(0.5f, frame)
+
+        // Pair 0: from.index == 0 -> animated.
+        assertEquals(0.5f, frame.pathProps[0].props[PropKey.ALPHA.ordinal], 1e-4f)
+        // Pair 1: to.index == 0 but from.index == 1 -> must NOT be animated by pathIndex(0).
+        assertTrue(frame.pathProps[1].props[PropKey.ALPHA.ordinal].isNaN())
+    }
+
+    @Test
     fun pathLengthTimingLetsShortPathsFinishBeforeLongPaths() {
         val prepared = VectorCompiler.compile(vector("length", "long" to triangle(), "short" to line()))
         val plan = MorphPlanner.plan(prepared, prepared)

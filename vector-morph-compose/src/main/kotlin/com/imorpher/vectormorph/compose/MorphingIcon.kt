@@ -46,8 +46,12 @@ fun MorphingIcon(
 ) {
     val preference = motionPreference ?: rememberMotionPreference()
     var displayed by remember { mutableStateOf(target) }
-    var animating by remember { mutableStateOf(false) }
-    val progress = remember { Animatable(1f) }
+    // One Animatable per target: when the target changes the timeline restarts from 0 (morphing
+    // from the last settled icon), so the new target is never flashed at progress 1 before the
+    // morph begins. When target == displayed the icon is already settled and shows at progress 1.
+    val progress = remember(target) {
+        Animatable(if (target == displayed) 1f else 0f)
+    }
 
     val renderConfiguration = if (preference == MotionPreference.CROSSFADE_ONLY) {
         configuration.copy(fallback = FallbackStrategy.CROSSFADE)
@@ -58,7 +62,9 @@ fun MorphingIcon(
     MorphVector(
         from = displayed,
         to = target,
-        progress = if (animating) progress.value.coerceIn(0f, 1f) else 1f,
+        // Settled: show the target immediately (no intro). Retargeting: start at 0 and morph
+        // from `displayed` (the last settled icon) to `target`.
+        progress = if (target == displayed) 1f else progress.value.coerceIn(0f, 1f),
         modifier = modifier,
         configuration = renderConfiguration,
         contentDescription = contentDescription,
@@ -70,16 +76,14 @@ fun MorphingIcon(
 
     LaunchedEffect(target) {
         if (target == displayed) return@LaunchedEffect
-        // A retarget cancels this effect and restarts it from `displayed`, which is only ever
-        // advanced after a transition settles — the documented restart-from-last-settled rule.
+        // A retarget restarts from the last settled icon: progress starts at 0 and animates to 1.
+        // `displayed` only advances to the new target once the transition settles.
         progress.snapTo(0f)
-        animating = true
         when (preference) {
             MotionPreference.INSTANT -> progress.snapTo(1f)
             MotionPreference.REDUCED -> progress.animateTo(1f, tween(120))
             else -> progress.animateTo(1f, animationSpec)
         }
         displayed = target
-        animating = false
     }
 }
