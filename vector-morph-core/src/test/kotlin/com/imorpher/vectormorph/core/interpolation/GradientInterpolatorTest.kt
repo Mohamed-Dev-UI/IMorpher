@@ -195,6 +195,50 @@ class GradientInterpolatorTest {
     }
 
     @Test
+    fun fastStopMergeMatchesListImplementation() {
+        val cases = listOf(
+            // Same stop count, different positions.
+            listOf(
+                BrushSpec.Linear(
+                    listOf(Color.Red, Color.Green, Color.Blue), listOf(0f, 0.3f, 1f),
+                    0f, 0f, 24f, 0f,
+                ),
+                BrushSpec.Linear(
+                    listOf(Color.Black, Color.White, Color.Yellow), listOf(0f, 0.7f, 1f),
+                    0f, 0f, 24f, 0f,
+                ),
+            ),
+            // Duplicate stops on one side.
+            listOf(
+                BrushSpec.Linear(
+                    listOf(Color.Red, Color.Green, Color.Blue, Color.Magenta), listOf(0f, 0.5f, 0.5f, 1f),
+                    0f, 0f, 24f, 0f,
+                ),
+                BrushSpec.Linear(
+                    listOf(Color.Black, Color.White), listOf(0f, 1f),
+                    0f, 0f, 24f, 0f,
+                ),
+            ),
+            // Null stops are distributed evenly.
+            listOf(
+                BrushSpec.Linear(listOf(Color.Red, Color.Green, Color.Blue), null, 0f, 0f, 24f, 0f),
+                BrushSpec.Linear(listOf(Color.Black, Color.White), null, 0f, 0f, 24f, 0f),
+            ),
+        )
+        for ((a, b) in cases) {
+            a as BrushSpec.Linear
+            b as BrushSpec.Linear
+            val expected = GradientInterpolator.lerpStops(
+                a.colors, a.stops, b.colors, b.stops, 0.37f, ColorInterpolationSpace.SRGB,
+            )
+            val result = GradientInterpolator.interpolate(a, b, 0.37f, ColorInterpolationSpace.SRGB)
+            val spec = BrushSpec.from((result as GradientInterpolator.Result.Interpolated).brush) as BrushSpec.Linear
+            assertEquals(expected.second, spec.stops)
+            assertEquals(expected.first, spec.colors)
+        }
+    }
+
+    @Test
     fun gradientEndpointsAreExactAtTZeroAndOne() {
         val a = linearGradientSpec(listOf(Color.Red, Color.Blue))
         val b = linearGradientSpec(listOf(Color.Green, Color.Yellow))

@@ -742,6 +742,13 @@ class MorphPlanCache(
     private var currentBytes = 0L
 
     /**
+     * One-entry hit memo for the dominant access pattern: the same (from, to, key) is looked
+     * up on every recomposition / animation frame. Reusing the previously built [Key] keeps a
+     * cache hit allocation-free (the LinkedHashMap lookup still refreshes LRU order).
+     */
+    private var lastCacheKey: Key? = null
+
+    /**
      * Returns the cached plan for (from, to, config), building and inserting it via [build]
      * on a miss. The full configuration is narrowed to its [planningKey] first — render-only
      * configuration fields never invalidate a cached plan.
@@ -756,13 +763,26 @@ class MorphPlanCache(
      */
     @Synchronized
     fun getOrPut(from: PreparedVector, to: PreparedVector, key: PlanningKey, build: () -> MorphPlan): MorphPlan {
-        val cacheKey = Key(from.contentKey, to.contentKey, key)
-        cache[cacheKey]?.let { return it }
+        val fromKey = from.contentKey
+        val toKey = to.contentKey
+        lastCacheKey?.let { memo ->
+            if (memo.key == key && memo.fromKey == fromKey && memo.toKey == toKey) {
+                cache[memo]?.let { return it }
+                // The memoized entry was evicted or cleared; fall through and rebuild the key.
+                lastCacheKey = null
+            }
+        }
+        val cacheKey = Key(fromKey, toKey, key)
+        cache[cacheKey]?.let {
+            lastCacheKey = cacheKey
+            return it
+        }
         val plan = build()
         cache[cacheKey] = plan
         val bytes = estimateBytes(plan)
         bytesByKey[cacheKey] = bytes
         currentBytes += bytes
+        lastCacheKey = cacheKey
         evictToFit()
         return plan
     }
@@ -809,6 +829,7 @@ class MorphPlanCache(
         cache.clear()
         bytesByKey.clear()
         currentBytes = 0L
+        lastCacheKey = null
     }
 
     /** Current number of cached plans. */

@@ -45,18 +45,33 @@ internal class ClipPass(
     /** Clip circle for radial clip reveals. */
     private val radialPath = Path()
 
+    /** Reused bounds scratch for the per-frame clip-reveal path. */
+    private val boundsScratch = FloatArray(4)
+
+    /** Reused layer paint for [featheredSweep] (saveLayer state is reset by restore). */
+    private val featherPaint = Paint()
+
     /** Tight (minX, minY, maxX, maxY) of the contours' control points; zeros when empty. */
-    fun boundsOf(contours: List<ContourData>): FloatArray {
+    fun boundsOf(contours: List<ContourData>): FloatArray =
+        FloatArray(4).also { boundsInto(contours, it) }
+
+    /** [boundsOf] writing into [out], so hot per-frame callers allocate nothing. */
+    private fun boundsInto(contours: List<ContourData>, out: FloatArray) {
         var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
-        contours.forEach { contour -> contour.segments.forEach { s ->
-            minX = min(minX, min(min(s.x0, s.x1), min(s.x2, s.x3)))
-            minY = min(minY, min(min(s.y0, s.y1), min(s.y2, s.y3)))
-            maxX = max(maxX, max(max(s.x0, s.x1), max(s.x2, s.x3)))
-            maxY = max(maxY, max(max(s.y0, s.y1), max(s.y2, s.y3)))
-        } }
-        if (!minX.isFinite()) return floatArrayOf(0f, 0f, 0f, 0f)
-        return floatArrayOf(minX, minY, maxX, maxY)
+        for (contour in contours) {
+            for (s in contour.segments) {
+                minX = min(minX, min(min(s.x0, s.x1), min(s.x2, s.x3)))
+                minY = min(minY, min(min(s.y0, s.y1), min(s.y2, s.y3)))
+                maxX = max(maxX, max(max(s.x0, s.x1), max(s.x2, s.x3)))
+                maxY = max(maxY, max(max(s.y0, s.y1), max(s.y2, s.y3)))
+            }
+        }
+        if (!minX.isFinite()) {
+            out[0] = 0f; out[1] = 0f; out[2] = 0f; out[3] = 0f
+        } else {
+            out[0] = minX; out[1] = minY; out[2] = maxX; out[3] = maxY
+        }
     }
 
     /**
@@ -92,9 +107,10 @@ internal class ClipPass(
         if (contours.isEmpty()) { drawScope.block(); return }
         val p = progress.coerceIn(0f, 1f)
         if (p <= 0.003f) return
-        val box = boundsOf(contours)
+        val box = boundsScratch
+        boundsInto(contours, box)
         maskPath.rewind()
-        contours.forEach { maskPath.addPath(pathOf(it)) }
+        for (i in contours.indices) maskPath.addPath(pathOf(contours[i]))
         drawScope.clipPath(maskPath) {
             if (p >= 0.997f) {
                 block()
@@ -247,7 +263,7 @@ internal class ClipPass(
         val inflate = band.coerceAtLeast(2f)
         val layerBounds = Rect(bMinX - inflate, bMinY - inflate, bMaxX + inflate, bMaxY + inflate)
         drawScope.drawIntoCanvas { canvas ->
-            canvas.saveLayer(layerBounds, Paint())
+            canvas.saveLayer(layerBounds, featherPaint)
             paintBlock(drawScope)
             // Color is irrelevant to DstIn; only the gradient's alpha multiplies the layer.
             drawScope.drawRect(

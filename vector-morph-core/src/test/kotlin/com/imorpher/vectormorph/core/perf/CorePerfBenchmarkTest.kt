@@ -20,6 +20,7 @@ import com.imorpher.vectormorph.core.geometry.measureContourMetrics
 import com.imorpher.vectormorph.core.geometry.signedArea
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.interpolation.GeometryInterpolator
+import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.matching.ContourAligner
 import com.imorpher.vectormorph.core.matching.PathMatcher
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
@@ -27,6 +28,7 @@ import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
 import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.model.StartPointStrategy
+import com.imorpher.vectormorph.core.model.planningKey
 import com.imorpher.vectormorph.core.plan.MorphPlan
 import com.imorpher.vectormorph.core.plan.MorphPlanCache
 import com.imorpher.vectormorph.core.plan.MorphPlanner
@@ -305,10 +307,13 @@ class CorePerfBenchmarkTest {
         }
 
         // ---- cache
+        // Precompute the PlanningKey exactly like the composable hot path does (the key is
+        // remembered per configuration), so this measures the per-frame hit, not key building.
         val cache = MorphPlanCache(maxEntries = 8)
-        cache.getOrPut(fromPrepared, toPrepared, config) { MorphPlanner.plan(fromPrepared, toPrepared, config) }
+        val cacheHitKey = config.planningKey()
+        cache.getOrPut(fromPrepared, toPrepared, cacheHitKey) { MorphPlanner.plan(fromPrepared, toPrepared, config) }
         measure("plan.cache hit") {
-            cache.getOrPut(fromPrepared, toPrepared, config) { error("expected hit") }
+            cache.getOrPut(fromPrepared, toPrepared, cacheHitKey) { error("expected hit") }
         }
 
         // ---- geometry primitives
@@ -375,6 +380,21 @@ class CorePerfBenchmarkTest {
         val frame = EvaluatedFrame(plan)
         measure("timeline.evaluate (one frame)") {
             evaluator.evaluate(0.42f, frame)
+        }
+
+        // ---- animated gradient interpolation (per-pair paint rebuild)
+        val gradientA = BrushSpec.Linear(
+            colors = listOf(Color(0xFF536DFE), Color(0xFF00C853), Color(0xFFD50000), Color(0xFFFF6D00)),
+            stops = listOf(0f, 0.3f, 0.7f, 1f),
+            startX = 0f, startY = 0f, endX = 24f, endY = 24f,
+        )
+        val gradientB = BrushSpec.Linear(
+            colors = listOf(Color(0xFFAA00FF), Color(0xFF00B8D4), Color(0xFF00C853), Color(0xFFFF6D00)),
+            stops = listOf(0f, 0.2f, 0.6f, 1f),
+            startX = 4f, startY = 0f, endX = 20f, endY = 24f,
+        )
+        measure("gradient.lerp 4 stops") {
+            GradientInterpolator.interpolate(gradientA, gradientB, 0.42f, ColorInterpolationSpace.SRGB)
         }
 
         // ---- path matching

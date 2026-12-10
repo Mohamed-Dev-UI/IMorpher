@@ -207,15 +207,19 @@ class TimelineEvaluator(
             pv.strokeReveal = null; pv.fillReveal = null; pv.clipReveal = null
             pv.groupBounds.fill(Float.NaN)
             pv.customOverrides = null
-            pv.groupProps.values.forEach { group ->
-                reset(group.props)
-                group.strokeReveal = null; group.fillReveal = null; group.clipReveal = null
-                group.groupBounds.fill(Float.NaN)
-                group.customOverrides = null
-                group.brushMode = PathFrameValues.BRUSH_NONE
-                group.primaryBrush = null; group.secondaryBrush = null; group.brushProgress = 0.5f
-                group.strokeBrushMode = PathFrameValues.BRUSH_NONE
-                group.primaryStrokeBrush = null; group.secondaryStrokeBrush = null; group.strokeBrushProgress = 0.5f
+            // Most plans have no named groups; asking the map for a values view + iterator
+            // every frame per pair is pure per-frame garbage in exactly that common case.
+            if (pv.groupProps.isNotEmpty()) {
+                pv.groupProps.values.forEach { group ->
+                    reset(group.props)
+                    group.strokeReveal = null; group.fillReveal = null; group.clipReveal = null
+                    group.groupBounds.fill(Float.NaN)
+                    group.customOverrides = null
+                    group.brushMode = PathFrameValues.BRUSH_NONE
+                    group.primaryBrush = null; group.secondaryBrush = null; group.brushProgress = 0.5f
+                    group.strokeBrushMode = PathFrameValues.BRUSH_NONE
+                    group.primaryStrokeBrush = null; group.secondaryStrokeBrush = null; group.strokeBrushProgress = 0.5f
+                }
             }
             pv.brushMode = PathFrameValues.BRUSH_NONE
             pv.primaryBrush = null

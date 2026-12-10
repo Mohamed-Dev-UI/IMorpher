@@ -185,7 +185,7 @@ class VectorAnimation internal constructor(
         property: PropKey = PropKey.DRAW_PROGRESS,
         fromGroups: List<String> = emptyList(),
         toGroups: List<String> = emptyList(),
-    ): DrawConfig? = revealConfigFor(property, fromName, toName, fromIndex, toIndex, fromGroups, toGroups)
+    ): DrawConfig? = revealConfigFor(property, fromName, toName, fromIndex, fromGroups, toGroups)
 
     /**
      * Returns the fill reveal configuration ([FillRevealConfig]) of the last matching
@@ -200,7 +200,7 @@ class VectorAnimation internal constructor(
         property: PropKey = PropKey.FILL_PROGRESS,
         fromGroups: List<String> = emptyList(),
         toGroups: List<String> = emptyList(),
-    ): FillRevealConfig? = revealConfigFor(property, fromName, toName, fromIndex, toIndex, fromGroups, toGroups)
+    ): FillRevealConfig? = revealConfigFor(property, fromName, toName, fromIndex, fromGroups, toGroups)
 
     /**
      * Shared reversed-track scan behind the typed reveal lookups: the LAST segment of
@@ -213,7 +213,6 @@ class VectorAnimation internal constructor(
         fromName: String?,
         toName: String?,
         fromIndex: Int,
-        toIndex: Int,
         fromGroups: List<String>,
         toGroups: List<String>,
     ): R? = tracks.asReversed().firstNotNullOfOrNull { track ->
@@ -225,7 +224,10 @@ class VectorAnimation internal constructor(
             AnimationTarget.AllPaths -> true
             is AnimationTarget.Path -> matchesPathName(fromName, target.name, target.occurrence) ||
                 matchesPathName(toName, target.name, target.occurrence)
-            is AnimationTarget.PathIndex -> target.index == fromIndex || target.index == toIndex
+            // PathIndex targets the source (declaration) index only — the same rule
+            // TimelineEvaluator applies. Matching the target index too would resolve a
+            // reveal on a different pair after reordered matching.
+            is AnimationTarget.PathIndex -> target.index == fromIndex
             is AnimationTarget.Group -> target.name in fromGroups || target.name in toGroups
         }
         if (matches) reveal else null

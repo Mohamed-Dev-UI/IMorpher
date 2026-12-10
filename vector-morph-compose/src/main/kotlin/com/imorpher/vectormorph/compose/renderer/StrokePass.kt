@@ -107,7 +107,9 @@ internal class StrokePass(
         val mode = drawCfg?.mode ?: DrawMode.FORWARD
         val start = drawCfg?.start ?: PathStart.AUTO
         val direction = drawCfg?.direction ?: DrawDirection.AUTO
-        for ((ci, cp) in pair.contourPairs.withIndex()) {
+        val contourPairs = pair.contourPairs
+        for (ci in contourPairs.indices) {
+            val cp = contourPairs[ci]
             val path = morphOf(pair.index, ci, cp, morphT, false)
             if (drawProgress != null && drawProgress <= 0f) continue
             if (drawProgress != null && drawProgress < 1f) {
@@ -197,19 +199,21 @@ internal class StrokePass(
     ) {
         val strokeMode = drawCfg?.mode ?: DrawMode.FORWARD
         val strokeDirection = drawCfg?.direction ?: DrawDirection.AUTO
-        side.contours.forEachIndexed { contourIndex, contour ->
+        // Width/style/alpha are side constants: build the Stroke once, not per contour.
+        if (result is GradientInterpolator.Result.None || side.strokeWidth <= 0f) return
+        val style = Stroke(
+            width = side.strokeWidth,
+            cap = side.strokeLineCap,
+            join = side.strokeLineJoin,
+            miter = side.strokeLineMiter,
+        )
+        val alphaTotal = alpha * side.strokeAlpha
+        for (contourIndex in side.contours.indices) {
+            val contour = side.contours[contourIndex]
             val path = pathOf(contour)
-            if (result is GradientInterpolator.Result.None || side.strokeWidth <= 0f) return@forEachIndexed
             val winding = side.windingSigns.getOrNull(contourIndex) ?: 0
             val strokeSource = if (contour.closed && shouldReverseWinding(winding, strokeDirection))
                 pathOf(reversedContour(contour)) else path
-            val style = Stroke(
-                width = side.strokeWidth,
-                cap = side.strokeLineCap,
-                join = side.strokeLineJoin,
-                miter = side.strokeLineMiter,
-            )
-            val alphaTotal = alpha * side.strokeAlpha
             if (strokeMode == DrawMode.RADIAL) {
                 clips.withClipReveal(drawScope, side.clipContours, clipProgress, clipDirection) {
                     clips.withRadialClip(this, side.bounds[0], side.bounds[1], side.bounds[2], side.bounds[3], drawProgress) {

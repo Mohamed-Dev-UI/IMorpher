@@ -72,10 +72,11 @@ internal class FillPass(
         val path = combinedFillPathCache.getOrPut(pair.index * 2 + slot) { Path() }
         path.rewind()
         path.fillType = fillType
-        for ((ci, cp) in pair.contourPairs.withIndex()) {
-            path.addPath(morphOf(pair.index, ci, cp, morphT, false))
+        val contourPairs = pair.contourPairs
+        for (ci in contourPairs.indices) {
+            path.addPath(morphOf(pair.index, ci, contourPairs[ci], morphT, false))
         }
-        extras.forEach { path.addPath(pathOf(it)) }
+        for (i in extras.indices) path.addPath(pathOf(extras[i]))
         return path
     }
 
@@ -91,7 +92,15 @@ internal class FillPass(
     private fun contoursFillPath(contours: List<ContourData>, fillType: PathFillType): Path {
         fillPath.rewind()
         fillPath.fillType = fillType
-        contours.forEach { fillPath.addPath(pathOf(it)) }
+        for (i in contours.indices) fillPath.addPath(pathOf(contours[i]))
+        return fillPath
+    }
+
+    /** [contoursFillPath] for a single contour, without allocating a wrapper list. */
+    private fun contourFillPath(contour: ContourData, fillType: PathFillType): Path {
+        fillPath.rewind()
+        fillPath.fillType = fillType
+        fillPath.addPath(pathOf(contour))
         return fillPath
     }
 
@@ -465,7 +474,7 @@ internal class FillPass(
                                 if (local <= 0.003f) return@forEachIndexed
                                 paintTraversal(
                                     strokes.buildRevealedStrokePath(
-                                        contoursFillPath(listOf(contour), t.pathFillType),
+                                        contourFillPath(contour, t.pathFillType),
                                         local, drawMode,
                                         strokeDraw?.start ?: PathStart.AUTO,
                                         drawDirection, null,
@@ -540,8 +549,12 @@ private fun DrawScope.paintFillLegDirect(
 /**
  * Resolves the effective paint for one pass: path-level brush overrides win over
  * vector-level ones; when neither exists the caller's interpolated fallback is used.
+ *
+ * [fallback] is lazy so a pass with an animated brush never pays for interpolating the
+ * static endpoint specs it is about to discard (gradient interpolation rebuilds brushes
+ * and stop arrays). Inlined so the fallback closure allocates nothing when skipped.
  */
-internal fun animatedBrushResult(
+internal inline fun animatedBrushResult(
     pathMode: Int,
     pathPrimary: Brush?,
     pathSecondary: Brush?,
@@ -550,7 +563,7 @@ internal fun animatedBrushResult(
     vectorPrimary: Brush?,
     vectorSecondary: Brush?,
     vectorProgress: Float,
-    fallback: GradientInterpolator.Result,
+    fallback: () -> GradientInterpolator.Result,
 ): GradientInterpolator.Result {
     val mode = if (pathMode != com.imorpher.vectormorph.core.animation.PathFrameValues.BRUSH_NONE) pathMode else vectorMode
     val primary = if (pathMode != com.imorpher.vectormorph.core.animation.PathFrameValues.BRUSH_NONE) pathPrimary else vectorPrimary
@@ -561,6 +574,6 @@ internal fun animatedBrushResult(
             GradientInterpolator.Result.Interpolated(primary, 1f)
         mode == com.imorpher.vectormorph.core.animation.PathFrameValues.BRUSH_CROSSFADE && primary != null && secondary != null ->
             GradientInterpolator.Result.Crossfade(primary, secondary, progress)
-        else -> fallback
+        else -> fallback()
     }
 }

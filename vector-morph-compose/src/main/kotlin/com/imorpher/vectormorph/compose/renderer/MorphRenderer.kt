@@ -80,6 +80,9 @@ class MorphRenderer {
     /** Draw-resolution warnings collected while rendering the current frame. */
     private val drawWarnings = ArrayList<DrawResolutionWarning>()
 
+    /** Reused warning collector passed to every pass; a fresh lambda per pass would allocate. */
+    private val warningSink: (List<DrawResolutionWarning>) -> Unit = { drawWarnings.addAll(it) }
+
     /**
      * Snapshot of the draw-resolution warnings collected during the last render; the list
      * clears at the start of each render. Read-only seam for the debug overlay (Task 7 of
@@ -109,6 +112,15 @@ class MorphRenderer {
 
     /** Immutable source/target contour geometry built once per plan. */
     private val staticContourCache = HashMap<ContourData, Path>()
+
+    /**
+     * Static endpoint paint resolved once per plan: endpoint [com.imorpher.vectormorph.core.gradients.BrushSpec]s
+     * never change between frames, so rebuilding their [androidx.compose.ui.graphics.Brush]es
+     * on every crossfade/static-side draw is pure per-frame garbage. Identity-keyed because
+     * prepared path specs are stable instances; cleared whenever the plan changes.
+     */
+    private val staticBrushResults =
+        java.util.IdentityHashMap<com.imorpher.vectormorph.core.gradients.BrushSpec, GradientInterpolator.Result.Interpolated>()
 
     // Pass collaborators: each owns the scratch masks/paths and state its pass needs.
 
@@ -195,13 +207,9 @@ class MorphRenderer {
         val scaleY = drawScope.size.height / vh
         // How the plan's viewport maps into the canvas. `Fit` is the historical behavior
         // (uniform letterbox); every other value follows Compose's own ContentScale contract.
-        val (scaleXAxis, scaleYAxis) = contentScaleFactors(
-            contentScale = contentScale,
-            viewportWidth = vw,
-            viewportHeight = vh,
-            scaleX = scaleX,
-            scaleY = scaleY,
-        )
+        contentScaleFactors(contentScale, vw, vh, scaleX, scaleY, scaleFactorScratch)
+        val scaleXAxis = scaleFactorScratch[0]
+        val scaleYAxis = scaleFactorScratch[1]
         val contentWidth = vw * scaleXAxis
         val contentHeight = vh * scaleYAxis
         // Alignment.Center keeps the exact historical float centering; other alignments resolve
@@ -284,15 +292,16 @@ class MorphRenderer {
         viewportHeight: Float,
         scaleX: Float,
         scaleY: Float,
-    ): Pair<Float, Float> {
+        out: FloatArray,
+    ) {
         val fit = min(scaleX, scaleY)
-        return when (contentScale) {
-            ContentScale.Fit -> fit to fit
-            ContentScale.Crop -> max(scaleX, scaleY) to max(scaleX, scaleY)
-            ContentScale.FillBounds -> scaleX to scaleY
-            ContentScale.FillWidth -> scaleX to scaleX
-            ContentScale.FillHeight -> scaleY to scaleY
-            ContentScale.None -> 1f to 1f
+        when (contentScale) {
+            ContentScale.Fit -> { out[0] = fit; out[1] = fit }
+            ContentScale.Crop -> { val crop = max(scaleX, scaleY); out[0] = crop; out[1] = crop }
+            ContentScale.FillBounds -> { out[0] = scaleX; out[1] = scaleY }
+            ContentScale.FillWidth -> { out[0] = scaleX; out[1] = scaleX }
+            ContentScale.FillHeight -> { out[0] = scaleY; out[1] = scaleY }
+            ContentScale.None -> { out[0] = 1f; out[1] = 1f }
             else -> {
                 val factor = contentScale.computeScaleFactor(
                     srcSize = Size(
@@ -304,7 +313,8 @@ class MorphRenderer {
                         (viewportHeight * scaleY).roundToInt().coerceAtLeast(1).toFloat(),
                     ),
                 )
-                factor.scaleX to factor.scaleY
+                out[0] = factor.scaleX
+                out[1] = factor.scaleY
             }
         }
     }
@@ -360,6 +370,9 @@ class MorphRenderer {
             java.util.Collections.newSetFromMap(java.util.WeakHashMap())
     }
 
+    /** Reused scratch for [contentScaleFactors]: destructuring a Pair allocated per frame. */
+    private val scaleFactorScratch = FloatArray(2)
+
     /** Rebuilds the per-plan scratch state (group names, merged props, contour extras). */
     private fun ensurePlanScratch(plan: MorphPlan) {
         if (scratchPlan === plan) return
@@ -370,9 +383,24 @@ class MorphRenderer {
         }
         mergedPathProps = Array(plan.pairs.size) { com.imorpher.vectormorph.core.animation.PathFrameValues() }
         contourPathCache.clear()
+        staticBrushResults.clear()
         fills.onPlanChanged()
         fromExtras = Array(plan.pairs.size) { i -> plan.pairs[i].fromOnlyContours }
         toExtras = Array(plan.pairs.size) { i -> plan.pairs[i].toOnlyContours }
+    }
+
+    /**
+     * Resolves an immutable endpoint [com.imorpher.vectormorph.core.gradients.BrushSpec] to paint
+     * once per plan. Null specs resolve to [GradientInterpolator.Result.None] without touching
+     * the cache.
+     */
+    private fun staticBrushResult(
+        spec: com.imorpher.vectormorph.core.gradients.BrushSpec?,
+    ): GradientInterpolator.Result {
+        if (spec == null) return GradientInterpolator.Result.None
+        return staticBrushResults.getOrPut(spec) {
+            GradientInterpolator.Result.Interpolated(GradientInterpolator.run { spec.buildBrush() }, 1f)
+        }
     }
 
     /**
@@ -744,18 +772,24 @@ class MorphRenderer {
         val props = frame.pathProps[pair.index]
         var alphaOverride = props.props[PropKey.ALPHA.ordinal].takeUnless { it.isNaN() }
         val morphProgress = TimelineEvaluator.morphFraction(props.props, p)
-        val custom = runCustomizer(
-            config.animation,
-            CustomVectorPathState(
-                pair.index, pair.fromPath, pair.toPath, p, morphProgress,
-                props.props[PropKey.DRAW_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: p,
-                props.props[PropKey.FILL_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: p,
-            ),
-        )
-        custom?.let {
-            applyCustomOverrides(props, it)
-            props.customOverrides = it
-            alphaOverride = props.props[PropKey.ALPHA.ordinal].takeUnless { value -> value.isNaN() }
+        val animation = config.animation
+        // Only materialize the callback state when a customizer actually exists — the data
+        // class was allocated per pair per frame even for the overwhelmingly common null case.
+        var custom: CustomVectorPathOverrides? = null
+        if (animation?.customizer != null) {
+            custom = runCustomizer(
+                animation,
+                CustomVectorPathState(
+                    pair.index, pair.fromPath, pair.toPath, p, morphProgress,
+                    props.props[PropKey.DRAW_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: p,
+                    props.props[PropKey.FILL_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: p,
+                ),
+            )
+            custom?.let {
+                applyCustomOverrides(props, it)
+                props.customOverrides = it
+                alphaOverride = props.props[PropKey.ALPHA.ordinal].takeUnless { value -> value.isNaN() }
+            }
         }
 
         val customDraw = props.strokeReveal
@@ -869,16 +903,18 @@ class MorphRenderer {
         val fillResult = animatedBrushResult(
             props.brushMode, props.primaryBrush, props.secondaryBrush, props.brushProgress,
             frame.vectorBrushMode, frame.vectorPrimaryBrush, frame.vectorSecondaryBrush, frame.vectorBrushProgress,
+        ) {
             custom.fill?.let { GradientInterpolator.Result.Interpolated(it.buildBrush(), 1f) }
-                ?: GradientInterpolator.interpolate(pair.fromPath?.fill, pair.toPath?.fill, morph, config.colorSpace),
-        )
+                ?: GradientInterpolator.interpolate(pair.fromPath?.fill, pair.toPath?.fill, morph, config.colorSpace)
+        }
         val strokeResult = animatedBrushResult(
             props.strokeBrushMode, props.primaryStrokeBrush, props.secondaryStrokeBrush, props.strokeBrushProgress,
             frame.vectorStrokeBrushMode, frame.vectorPrimaryStrokeBrush, frame.vectorSecondaryStrokeBrush,
             frame.vectorStrokeBrushProgress,
+        ) {
             custom.stroke?.let { GradientInterpolator.Result.Interpolated(it.buildBrush(), 1f) }
-                ?: GradientInterpolator.interpolate(pair.fromPath?.stroke, pair.toPath?.stroke, morph, config.colorSpace),
-        )
+                ?: GradientInterpolator.interpolate(pair.fromPath?.stroke, pair.toPath?.stroke, morph, config.colorSpace)
+        }
         val alpha = vectorAlpha * (alphaOverride ?: 1f)
         val fillAlpha = alpha * (props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f) * side.fillAlpha
         val strokeAlpha = alpha * (props.props[PropKey.STROKE_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f) * side.strokeAlpha
@@ -909,7 +945,7 @@ class MorphRenderer {
                     timing = config.timing,
                     customStart = drawAnchorFor(config, side.name, side.name),
                     honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
-                    warnings = { drawWarnings.addAll(it) },
+                    warnings = warningSink,
                 )
                 strokes.drawCustomContours(
                     drawScope = this,
@@ -926,7 +962,7 @@ class MorphRenderer {
                     honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
                     anchorCollector = if (collectDrawAnchors)
                         debugAnchorSink(transform, drawCfg?.direction ?: DrawDirection.AUTO) else null,
-                    warnings = { drawWarnings.addAll(it) },
+                    warnings = warningSink,
                 )
             }
             val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
@@ -966,15 +1002,17 @@ class MorphRenderer {
             frame.vectorPrimaryBrush,
             frame.vectorSecondaryBrush,
             frame.vectorBrushProgress,
-            GradientInterpolator.interpolate(f.fill, t.fill, morphT, space),
-        )
+        ) {
+            GradientInterpolator.interpolate(f.fill, t.fill, morphT, space)
+        }
         val strokeResult = animatedBrushResult(
             props.strokeBrushMode, props.primaryStrokeBrush, props.secondaryStrokeBrush,
             props.strokeBrushProgress,
             frame.vectorStrokeBrushMode, frame.vectorPrimaryStrokeBrush,
             frame.vectorSecondaryStrokeBrush, frame.vectorStrokeBrushProgress,
-            GradientInterpolator.interpolate(f.stroke, t.stroke, morphT, space),
-        )
+        ) {
+            GradientInterpolator.interpolate(f.stroke, t.stroke, morphT, space)
+        }
         val fillAlpha = lerp(f.fillAlpha, t.fillAlpha, morphT) *
             (props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f) *
             vectorAlpha * (alphaOverride ?: 1f)
@@ -1036,7 +1074,7 @@ class MorphRenderer {
                 timing = config.timing,
                 customStart = drawAnchorFor(config, f.name, t.name),
                 honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
-                warnings = { drawWarnings.addAll(it) },
+                warnings = warningSink,
             )
 
             // ---- stroke pass (with reveal / pen effect)
@@ -1066,7 +1104,7 @@ class MorphRenderer {
                 timing = config.timing,
                 honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
                 anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform, drawCfg?.direction ?: DrawDirection.AUTO) else null,
-                warnings = { drawWarnings.addAll(it) },
+                warnings = warningSink,
             )
         }
     }
@@ -1101,19 +1139,15 @@ class MorphRenderer {
     ) {
         if (alpha <= 0.003f) return
         val props = frame.pathProps[pair.index]
-        val fillBrush = side.fill?.let { GradientInterpolator.run { it.buildBrush() } }
-        val strokeBrush = side.stroke?.let { GradientInterpolator.run { it.buildBrush() } }
         val fillResult = animatedBrushResult(
             props.brushMode, props.primaryBrush, props.secondaryBrush, props.brushProgress,
             frame.vectorBrushMode, frame.vectorPrimaryBrush, frame.vectorSecondaryBrush, frame.vectorBrushProgress,
-            fillBrush?.let { GradientInterpolator.Result.Interpolated(it, 1f) } ?: GradientInterpolator.Result.None,
-        )
+        ) { staticBrushResult(side.fill) }
         val strokeResult = animatedBrushResult(
             props.strokeBrushMode, props.primaryStrokeBrush, props.secondaryStrokeBrush, props.strokeBrushProgress,
             frame.vectorStrokeBrushMode, frame.vectorPrimaryStrokeBrush, frame.vectorSecondaryStrokeBrush,
             frame.vectorStrokeBrushProgress,
-            strokeBrush?.let { GradientInterpolator.Result.Interpolated(it, 1f) } ?: GradientInterpolator.Result.None,
-        )
+        ) { staticBrushResult(side.stroke) }
         // Timeline fill/stroke-alpha and stroke-width overrides apply to static sides
         // (crossfades, KEEP/SCALE missing paths) exactly as they do to MORPH pairs.
         val fillAlphaOverride = props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
@@ -1219,22 +1253,15 @@ class MorphRenderer {
         val fillConfig = props.fillReveal ?: config.animation?.fillRevealFor(
             null, side.name, -1, side.index, PropKey.FILL_PROGRESS, emptyList(), side.groupNames,
         )
-        val fallbackFill = side.fill?.let { GradientInterpolator.run { it.buildBrush() } }
-            ?.let { GradientInterpolator.Result.Interpolated(it, 1f) }
-            ?: GradientInterpolator.Result.None
         val fillResult = animatedBrushResult(
             props.brushMode, props.primaryBrush, props.secondaryBrush, props.brushProgress,
             frame.vectorBrushMode, frame.vectorPrimaryBrush, frame.vectorSecondaryBrush, frame.vectorBrushProgress,
-            fallbackFill,
-        )
-        val strokeResult = side.stroke?.let { GradientInterpolator.run { it.buildBrush() } }
-            ?.let { GradientInterpolator.Result.Interpolated(it, 1f) }
-            ?: GradientInterpolator.Result.None
-        val strokeResultWithAnimation = animatedBrushResult(
+        ) { staticBrushResult(side.fill) }
+        val strokeResult = animatedBrushResult(
             props.strokeBrushMode, props.primaryStrokeBrush, props.secondaryStrokeBrush, props.strokeBrushProgress,
             frame.vectorStrokeBrushMode, frame.vectorPrimaryStrokeBrush, frame.vectorSecondaryStrokeBrush,
-            frame.vectorStrokeBrushProgress, strokeResult,
-        )
+            frame.vectorStrokeBrushProgress,
+        ) { staticBrushResult(side.stroke) }
         val pathAlpha = alpha * (props.props[PropKey.ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f)
         // Timeline fill/stroke-alpha multipliers apply here too — not just to MORPH pairs.
         val fillAlphaOverride = props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
@@ -1259,13 +1286,13 @@ class MorphRenderer {
                 timing = config.timing,
                 customStart = drawAnchorFor(config, side.name, side.name),
                 honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
-                warnings = { drawWarnings.addAll(it) },
+                warnings = warningSink,
             )
             // ---- stroke pass (with reveal / pen effect)
             strokes.drawMissingSide(
                 drawScope = this,
                 side = side,
-                result = strokeResultWithAnimation,
+                result = strokeResult,
                 alpha = pathAlpha * strokeAlphaOverride,
                 drawProgress = drawProgress,
                 drawCfg = drawConfig,
@@ -1276,7 +1303,7 @@ class MorphRenderer {
                 honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
                 anchorCollector = if (collectDrawAnchors)
                     debugAnchorSink(transform, drawConfig?.direction ?: DrawDirection.AUTO) else null,
-                warnings = { drawWarnings.addAll(it) },
+                warnings = warningSink,
             )
         }
     }
@@ -1331,15 +1358,22 @@ class MorphRenderer {
 
     /** Immutable contour geometry as a Compose [Path], built once per plan and reused. */
     private fun staticPath(contour: ContourData): Path {
-        val path = staticContourCache.getOrPut(contour) { Path() }
-        path.rewind()
+        // ContourData is immutable and the cache is cleared on plan change, so a built Path
+        // never needs to be rewritten. Rebuilding it every call (even in the debug overlay)
+        // was pure per-frame work.
+        staticContourCache[contour]?.let { return it }
+        val path = Path()
         val segs = contour.segments
-        if (segs.isEmpty()) return path
+        if (segs.isEmpty()) {
+            staticContourCache[contour] = path
+            return path
+        }
         path.moveTo(segs[0].x0, segs[0].y0)
         for (s in segs) {
             path.cubicTo(s.x1, s.y1, s.x2, s.y2, s.x3, s.y3)
         }
         if (contour.closed) path.close()
+        staticContourCache[contour] = path
         return path
     }
 

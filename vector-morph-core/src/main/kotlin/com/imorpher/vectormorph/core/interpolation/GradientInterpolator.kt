@@ -104,7 +104,7 @@ object GradientInterpolator {
     private fun lerpSameKind(a: BrushSpec, b: BrushSpec, t: Float, space: ColorInterpolationSpace): Brush =
         when {
             a is BrushSpec.Linear && b is BrushSpec.Linear -> {
-                val (colors, stops) = lerpStops(a.colors, a.stops, b.colors, b.stops, t, space)
+                val stops = mergedStops(a.colors, a.stops, b.colors, b.stops, t, space)
                 val start: Offset
                 val end: Offset
                 if (a.angleDegrees != null && b.angleDegrees != null) {
@@ -122,20 +122,20 @@ object GradientInterpolator {
                     start = Offset(a.startX + (b.startX - a.startX) * t, a.startY + (b.startY - a.startY) * t)
                     end = Offset(a.endX + (b.endX - a.endX) * t, a.endY + (b.endY - a.endY) * t)
                 }
-                Brush.linearGradient(*stops.mapIndexed { i, stop -> stop to colors[i] }.toTypedArray(), start = start, end = end)
+                Brush.linearGradient(*stops, start = start, end = end)
             }
             a is BrushSpec.Radial && b is BrushSpec.Radial -> {
-                val (colors, stops) = lerpStops(a.colors, a.stops, b.colors, b.stops, t, space)
+                val stops = mergedStops(a.colors, a.stops, b.colors, b.stops, t, space)
                 Brush.radialGradient(
-                    *stops.mapIndexed { i, stop -> stop to colors[i] }.toTypedArray(),
+                    *stops,
                     center = Offset(a.centerX + (b.centerX - a.centerX) * t, a.centerY + (b.centerY - a.centerY) * t),
                     radius = max(0.01f, a.radius + (b.radius - a.radius) * t),
                 )
             }
             a is BrushSpec.Sweep && b is BrushSpec.Sweep -> {
-                val (colors, stops) = lerpStops(a.colors, a.stops, b.colors, b.stops, t, space)
+                val stops = mergedStops(a.colors, a.stops, b.colors, b.stops, t, space)
                 Brush.sweepGradient(
-                    *stops.mapIndexed { i, stop -> stop to colors[i] }.toTypedArray(),
+                    *stops,
                     center = Offset(a.centerX + (b.centerX - a.centerX) * t, a.centerY + (b.centerY - a.centerY) * t),
                 )
             }
@@ -143,6 +143,100 @@ object GradientInterpolator {
         }
 
     // ------------------------------------------------------------------ stops
+
+    /**
+     * Fast path for the render-time gradient interpolation: computes the same merged ramp as
+     * [lerpStops] directly as the `Array<Pair<Float, Color>>` Compose needs, without the
+     * intermediate `sortedSetOf`, boxed Pair/Color lists and per-stop index mapping. Ascending
+     * stops (the normal, valid case) take the merge path; unsorted/degenerate inputs fall back
+     * to [lerpStops] so behavior stays byte-identical.
+     */
+    private fun mergedStops(
+        colorsA: List<Color>,
+        stopsA: List<Float>?,
+        colorsB: List<Color>,
+        stopsB: List<Float>?,
+        t: Float,
+        space: ColorInterpolationSpace,
+    ): Array<Pair<Float, Color>> {
+        if (colorsA.isEmpty() || colorsB.isEmpty()) {
+            val (colors, stops) = lerpStops(colorsA, stopsA, colorsB, stopsB, t, space)
+            return Array(stops.size) { i -> stops[i] to colors[i] }
+        }
+        val positionsA = normalizedPositions(colorsA.size, stopsA)
+        val positionsB = normalizedPositions(colorsB.size, stopsB)
+        if (!isAscending(positionsA) || !isAscending(positionsB)) {
+            val (colors, stops) = lerpStops(colorsA, stopsA, colorsB, stopsB, t, space)
+            return Array(stops.size) { i -> stops[i] to colors[i] }
+        }
+
+        val nA = positionsA.size
+        val nB = positionsB.size
+        val out = ArrayList<Pair<Float, Color>>(nA + nB)
+        var scanA = 0
+        var scanB = 0
+        var sampleA = 0
+        var sampleB = 0
+        while (scanA < nA || scanB < nB) {
+            val position = when {
+                scanA >= nA -> positionsB[scanB]
+                scanB >= nB -> positionsA[scanA]
+                positionsA[scanA].compareTo(positionsB[scanB]) <= 0 -> positionsA[scanA]
+                else -> positionsB[scanB]
+            }
+            // Both sides advance past every stop at/before the union position; duplicates
+            // resolve to the same last-index sample the list implementation used.
+            while (scanA < nA && positionsA[scanA].compareTo(position) <= 0) {
+                sampleA = scanA
+                scanA++
+            }
+            while (scanB < nB && positionsB[scanB].compareTo(position) <= 0) {
+                sampleB = scanB
+                scanB++
+            }
+            val colorA = sampleAt(positionsA, colorsA, sampleA, position, space)
+            val colorB = sampleAt(positionsB, colorsB, sampleB, position, space)
+            out.add(position to ColorInterpolator.lerp(colorA, colorB, t, space))
+        }
+        return out.toTypedArray()
+    }
+
+    /** Position per color, distributing stops evenly when missing or mismatched. */
+    private fun normalizedPositions(colorCount: Int, stops: List<Float>?): FloatArray {
+        val positions = FloatArray(colorCount)
+        if (stops == null || stops.size != colorCount) {
+            for (i in 0 until colorCount) {
+                positions[i] = if (colorCount <= 1) 0f else i.toFloat() / (colorCount - 1)
+            }
+        } else {
+            for (i in 0 until colorCount) positions[i] = stops[i].coerceIn(0f, 1f)
+        }
+        return positions
+    }
+
+    private fun isAscending(positions: FloatArray): Boolean {
+        for (i in 1 until positions.size) {
+            if (positions[i].compareTo(positions[i - 1]) < 0) return false
+        }
+        return true
+    }
+
+    /** [sampleAt] over the compact position/color arrays of the fast merge path. */
+    private fun sampleAt(
+        positions: FloatArray,
+        colors: List<Color>,
+        idx: Int,
+        p: Float,
+        space: ColorInterpolationSpace,
+    ): Color {
+        val s = positions[idx]
+        if (s >= p || idx == positions.size - 1) return colors[idx]
+        val next = positions[idx + 1]
+        val span = next - s
+        if (span <= 0f) return colors[idx + 1]
+        val f = (p - s) / span
+        return ColorInterpolator.lerp(colors[idx], colors[idx + 1], f, space)
+    }
 
     /**
      * Merges two gradient ramps onto the union of their stop positions and lerps the color at
@@ -233,5 +327,7 @@ object GradientInterpolator {
     private fun lerpFloat(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
     /** The fully transparent paint used when one crossfade endpoint is absent. */
-    private fun transparentBrush(): Brush = SolidColor(Color.Transparent)
+    private val TransparentSolid: Brush = SolidColor(Color.Transparent)
+
+    private fun transparentBrush(): Brush = TransparentSolid
 }

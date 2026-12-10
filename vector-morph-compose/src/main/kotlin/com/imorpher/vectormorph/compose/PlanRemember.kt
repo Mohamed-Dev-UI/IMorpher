@@ -107,13 +107,17 @@ internal fun rememberPlan(
     to: ImageVector,
     configuration: MorphConfiguration,
 ): MorphPlan {
-    val planningConfiguration = configuration.copy(animation = null)
-    val key = planningConfiguration.planningKey()
-    return remember(from, to, key) {
+    // The planning configuration and its key are recomputed only when the configuration
+    // actually changes — not on every recomposition (an animation drives one per frame).
+    val planning = remember(configuration) {
+        val stripped = configuration.copy(animation = null)
+        stripped to stripped.planningKey()
+    }
+    return remember(from, to, planning.second) {
         val preparedFrom = prepared(from)
         val preparedTo = prepared(to)
-        planCache.getOrPut(preparedFrom, preparedTo, key) {
-            MorphPlanner.plan(preparedFrom, preparedTo, planningConfiguration)
+        planCache.getOrPut(preparedFrom, preparedTo, planning.second) {
+            MorphPlanner.plan(preparedFrom, preparedTo, planning.first)
         }
     }
 }
@@ -129,11 +133,13 @@ internal fun rememberPlan(
     to: PreparedVector,
     configuration: MorphConfiguration,
 ): MorphPlan {
-    val planningConfiguration = configuration.copy(animation = null)
-    val key = planningConfiguration.planningKey()
-    return remember(from, to, key) {
-        planCache.getOrPut(from, to, key) {
-            MorphPlanner.plan(from, to, planningConfiguration)
+    val planning = remember(configuration) {
+        val stripped = configuration.copy(animation = null)
+        stripped to stripped.planningKey()
+    }
+    return remember(from, to, planning.second) {
+        planCache.getOrPut(from, to, planning.second) {
+            MorphPlanner.plan(from, to, planning.first)
         }
     }
 }

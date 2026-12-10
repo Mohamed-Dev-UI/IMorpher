@@ -128,26 +128,64 @@ object DrawOrder {
  */
 object DirectionMath {
 
-    /** Returns (startX, startY, endX, endY) in normalized 0..1 bounds space for linear/directional fills. */
+    // Shared constants: reveals ask for these every frame per pair, so returning fresh
+    // FloatArrays was pure per-frame garbage. Callers must treat the result as read-only
+    // (copy it before mutating).
+    private val AXIS_TL_BR = floatArrayOf(0f, 0f, 1f, 1f)
+    private val AXIS_TR_BL = floatArrayOf(1f, 0f, 0f, 1f)
+    private val AXIS_BL_TR = floatArrayOf(0f, 1f, 1f, 0f)
+    private val AXIS_BR_TL = floatArrayOf(1f, 1f, 0f, 0f)
+    private val AXIS_L_R = floatArrayOf(0f, 0.5f, 1f, 0.5f)
+    private val AXIS_R_L = floatArrayOf(1f, 0.5f, 0f, 0.5f)
+    private val AXIS_T_B = floatArrayOf(0.5f, 0f, 0.5f, 1f)
+    private val AXIS_B_T = floatArrayOf(0.5f, 1f, 0.5f, 0f)
+
+    private val ANCHOR_TL = floatArrayOf(0f, 0f)
+    private val ANCHOR_TR = floatArrayOf(1f, 0f)
+    private val ANCHOR_BL = floatArrayOf(0f, 1f)
+    private val ANCHOR_BR = floatArrayOf(1f, 1f)
+    private val ANCHOR_L = floatArrayOf(0f, 0.5f)
+    private val ANCHOR_R = floatArrayOf(1f, 0.5f)
+    private val ANCHOR_T = floatArrayOf(0.5f, 0f)
+    private val ANCHOR_B = floatArrayOf(0.5f, 1f)
+
+    /**
+     * Returns (startX, startY, endX, endY) in normalized 0..1 bounds space for linear/directional
+     * fills. The returned array is a shared constant — copy before mutating.
+     */
     fun axisFor(
         direction: com.imorpher.vectormorph.core.model.DrawDirection,
         autoFallback: com.imorpher.vectormorph.core.model.DrawDirection =
             com.imorpher.vectormorph.core.model.DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT,
     ): FloatArray = when (direction) {
-        com.imorpher.vectormorph.core.model.DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT -> floatArrayOf(0f, 0f, 1f, 1f)
-        com.imorpher.vectormorph.core.model.DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT -> floatArrayOf(1f, 0f, 0f, 1f)
-        com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT -> floatArrayOf(0f, 1f, 1f, 0f)
-        com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT -> floatArrayOf(1f, 1f, 0f, 0f)
-        com.imorpher.vectormorph.core.model.DrawDirection.LEFT_TO_RIGHT -> floatArrayOf(0f, 0.5f, 1f, 0.5f)
-        com.imorpher.vectormorph.core.model.DrawDirection.RIGHT_TO_LEFT -> floatArrayOf(1f, 0.5f, 0f, 0.5f)
-        com.imorpher.vectormorph.core.model.DrawDirection.TOP_TO_BOTTOM -> floatArrayOf(0.5f, 0f, 0.5f, 1f)
-        com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_TO_TOP -> floatArrayOf(0.5f, 1f, 0.5f, 0f)
+        com.imorpher.vectormorph.core.model.DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT -> AXIS_TL_BR
+        com.imorpher.vectormorph.core.model.DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT -> AXIS_TR_BL
+        com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT -> AXIS_BL_TR
+        com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT -> AXIS_BR_TL
+        com.imorpher.vectormorph.core.model.DrawDirection.LEFT_TO_RIGHT -> AXIS_L_R
+        com.imorpher.vectormorph.core.model.DrawDirection.RIGHT_TO_LEFT -> AXIS_R_L
+        com.imorpher.vectormorph.core.model.DrawDirection.TOP_TO_BOTTOM -> AXIS_T_B
+        com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_TO_TOP -> AXIS_B_T
         else -> axisFor(autoFallback, autoFallback) // AUTO/center/etc.
     }
 
-    /** Start-point anchor for a draw direction in bounds space (where the "pen" begins). */
+    /**
+     * Start-point anchor for a draw direction in bounds space (where the "pen" begins).
+     * The returned array is a shared constant — copy before mutating.
+     */
     fun anchorFor(direction: com.imorpher.vectormorph.core.model.DrawDirection): FloatArray =
-        axisFor(direction).let { floatArrayOf(it[0], it[1]) }
+        when (direction) {
+            com.imorpher.vectormorph.core.model.DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT -> ANCHOR_TL
+            com.imorpher.vectormorph.core.model.DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT -> ANCHOR_TR
+            com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT -> ANCHOR_BL
+            com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT -> ANCHOR_BR
+            com.imorpher.vectormorph.core.model.DrawDirection.LEFT_TO_RIGHT -> ANCHOR_L
+            com.imorpher.vectormorph.core.model.DrawDirection.RIGHT_TO_LEFT -> ANCHOR_R
+            com.imorpher.vectormorph.core.model.DrawDirection.TOP_TO_BOTTOM -> ANCHOR_T
+            com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_TO_TOP -> ANCHOR_B
+            // AUTO/center/etc. use the same default axis fallback as [axisFor].
+            else -> ANCHOR_TL
+        }
 
     /**
      * Arc start angle (degrees, Android `arcTo` convention) for a `FillMode.SWEEP` reveal:

@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiler and planner. It is value-identical to the standalone helpers (guarded by
   `FastPathEquivalenceTest`) and cuts feature measurement from ~12.0 µs to ~8.0 µs per dense
   contour on the JVM benchmark.
+- Animation frame evaluation and rendering allocate less. Gradient-to-gradient interpolation
+  merges both stop ramps directly into Compose's stop array in one pass (about 2× faster with
+  ~55% fewer bytes per interpolation, guarded by an equivalence test), reveal direction axes are
+  shared constants, static brushes and contour paths are cached per plan, stroke styles and clip
+  scratch paths are reused instead of rebuilt per pair per frame, and repeated planning keys hit
+  an allocation-free plan-cache memo. Together these cut most of the steady-state per-frame
+  garbage in the fill, stroke, clip, and tint passes.
 
 ### Fixed
 - The JVM core benchmark warms by time and uses time-based batches, so it reports steady-state

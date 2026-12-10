@@ -33,6 +33,7 @@ import com.imorpher.vectormorph.core.reveal.DrawOrder
 import com.imorpher.vectormorph.core.validation.MorphValidator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -312,6 +313,25 @@ class MorphPlanningTest {
         assertEquals(0.5f, frame.pathProps[0].props[PropKey.ALPHA.ordinal], 1e-4f)
         // Pair 1: to.index == 0 but from.index == 1 -> must NOT be animated by pathIndex(0).
         assertTrue(frame.pathProps[1].props[PropKey.ALPHA.ordinal].isNaN())
+    }
+
+    @Test
+    fun pathIndexRevealsResolveBySourceIndexOnly() {
+        // The renderer's reveal lookup is a second target resolver next to the evaluator;
+        // it must apply the same source-only PathIndex rule. Pair 1 targets declaration
+        // index 0 (toIndex=0) but its source is index 1, so it must not inherit the reveal.
+        val animation = VectorAnimation {
+            defaultEasing(LinearEasing)
+            pathIndex(0) {
+                drawProgress(0f, 1f)
+                fill()
+            }
+        }
+
+        assertNotNull(animation.strokeRevealFor("alpha", "beta", 0, 1))
+        assertNotNull(animation.fillRevealFor("alpha", "beta", 0, 1))
+        assertNull(animation.strokeRevealFor("beta", "alpha", 1, 0))
+        assertNull(animation.fillRevealFor("beta", "alpha", 1, 0))
     }
 
     @Test
