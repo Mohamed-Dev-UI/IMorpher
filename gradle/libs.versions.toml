@@ -32,6 +32,9 @@ androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+# Robolectric's Android runtime jar for API 34 (@Config(sdk = [34]) in every Robolectric test).
+# Bump this in lockstep with Robolectric's SDK mapping (see DefaultSdkProvider: U = 14/10818077/i7).
+robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version = "14-robolectric-10818077-i7" }
 benchmark-junit4 = { group = "androidx.benchmark", name = "benchmark-junit4", version.ref = "benchmark" }
 
 [plugins]
