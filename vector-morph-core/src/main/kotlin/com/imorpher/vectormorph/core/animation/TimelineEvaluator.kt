@@ -82,6 +82,17 @@ class TimelineEvaluator(
     private val tracks: List<VectorAnimation.Track> = animation.tracks
     private val brushTracks: List<VectorAnimation.BrushTrack> = animation.brushTracks
 
+    /**
+     * Whether each track can ever write a reveal slot: only DRAW/FILL/CLIP progress tracks whose
+     * segments carry a reveal are worth an active-segment scan. The overwhelming majority of
+     * tracks animate plain scalars, so this keeps their per-pair path scan-free.
+     */
+    private val trackReveals = BooleanArray(tracks.size) { index ->
+        val track = tracks[index]
+        (track.prop == PropKey.DRAW_PROGRESS || track.prop == PropKey.FILL_PROGRESS ||
+            track.prop == PropKey.CLIP_PROGRESS) && track.segments.any { it.reveal != null }
+    }
+
     // ---- per-brush-track result memo -------------------------------------------------
     // One brush track usually drives many pairs (AllPaths, a group, a repeated name) and
     // every one of them asks for the same painted brush at the same eased progress. The
@@ -239,7 +250,8 @@ class TimelineEvaluator(
         frame.vectorSecondaryStrokeBrush = null
         frame.vectorStrokeBrushProgress = 0.5f
 
-        for (track in tracks) {
+        for (trackIndex in tracks.indices) {
+            val track = tracks[trackIndex]
             when (val target = track.target) {
                 is AnimationTarget.Vector -> {
                     val value = evaluateTrack(track, p)
@@ -247,6 +259,7 @@ class TimelineEvaluator(
                 }
                 else -> {
                     val idxs = targetIndexCache[target] ?: continue
+                    val trackHasReveal = trackReveals[trackIndex]
                     for (i in idxs) {
                         if (i in frame.pathProps.indices) {
                             val localProgress = if (target is AnimationTarget.Group) progressForGroup(p, target.name)
@@ -260,6 +273,7 @@ class TimelineEvaluator(
                             if (target is AnimationTarget.Group && track.prop in TRANSFORM_PROPS) {
                                 groupBounds[target.name]?.copyInto(values.groupBounds)
                             }
+                            if (!trackHasReveal) continue
                             val active = activeSegment(track.segments, localProgress)
                             val reveal = active?.reveal
                             // Old array semantics: the active config was applied only when
@@ -492,6 +506,10 @@ class TimelineEvaluator(
      * Interval selection with hold semantics: the segment containing [p] wins; past the last
      * interval the last segment holds its end value; before the first, the first segment
      * holds its start value. Gaps between intervals hold the previous segment's end.
+     *
+     * One reverse scan resolves all three rules: the first containing segment met from the
+     * end is the last containing segment in order, and the first segment already ended acts
+     * as the hold fallback — matching the former two-pass `lastOrNull` implementation.
      */
     private inline fun <T> selectSegment(
         segments: List<T>,
@@ -500,9 +518,16 @@ class TimelineEvaluator(
         end: (T) -> Float,
     ): T? {
         if (segments.isEmpty()) return null
-        segments.lastOrNull { p >= start(it) && p <= end(it) }?.let { return it }
-        segments.lastOrNull { p > end(it) }?.let { return it }
-        return segments.first()
+        var finished: T? = null
+        var index = segments.size - 1
+        while (index >= 0) {
+            val segment = segments[index]
+            val segmentEnd = end(segment)
+            if (p >= start(segment) && p <= segmentEnd) return segment
+            if (finished == null && p > segmentEnd) finished = segment
+            index--
+        }
+        return finished ?: segments.first()
     }
 
     /** Normalized progress of [p] within the [start, end] window, clamped to 0..1. */

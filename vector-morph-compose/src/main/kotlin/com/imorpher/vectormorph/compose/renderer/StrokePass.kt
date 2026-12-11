@@ -20,6 +20,7 @@ import com.imorpher.vectormorph.core.plan.ContourPairPlan
 import com.imorpher.vectormorph.core.plan.PathPairPlan
 import com.imorpher.vectormorph.core.reveal.DirectionMath
 import com.imorpher.vectormorph.core.reveal.DrawResolutionWarning
+import com.imorpher.vectormorph.core.reveal.ResolvedDraw
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -56,6 +57,26 @@ internal class StrokePass(
 
     /** Reversed contours for direction-ordered reveals, built once per plan. */
     private val reversedContourCache = HashMap<ContourData, ContourData>()
+
+    /**
+     * Memo for [DirectionMath.resolve]: arbitration depends only on (start, direction, mode) and
+     * is pure, while every contour of a pair — and every frame of a still-reveal — asks the same
+     * triple. The resolved anchor plus its warning list is shared instead of rebuilt per contour.
+     */
+    private var resolvedDrawKey = -1L
+    private var resolvedDraw: ResolvedDraw? = null
+
+    /** Cached [DirectionMath.resolve]; each enum has far fewer than 2^20 entries. */
+    private fun resolveDraw(start: PathStart, direction: DrawDirection, mode: DrawMode): ResolvedDraw {
+        val key = (start.ordinal.toLong() shl 40) or
+            (direction.ordinal.toLong() shl 20) or mode.ordinal.toLong()
+        val cached = resolvedDraw
+        if (cached != null && resolvedDrawKey == key) return cached
+        val result = DirectionMath.resolve(start, direction, mode)
+        resolvedDrawKey = key
+        resolvedDraw = result
+        return result
+    }
 
     /** Drops per-plan state; called when the renderer switches plans. */
     internal fun onPlanChanged() {
@@ -470,7 +491,7 @@ internal class StrokePass(
         warnings: (List<DrawResolutionWarning>) -> Unit,
     ): Float {
         if (start == PathStart.CUSTOM) return customStartFraction.coerceIn(0f, 1f)
-        val resolved = DirectionMath.resolve(start, direction, mode)
+        val resolved = resolveDraw(start, direction, mode)
         warnings(resolved.warnings)
         val resolvedStart = resolved.anchor
         // Target Contract rule 3 (start/direction coordination plan): an explicit START

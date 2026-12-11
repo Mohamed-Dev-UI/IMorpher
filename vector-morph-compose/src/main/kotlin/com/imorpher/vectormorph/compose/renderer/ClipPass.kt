@@ -145,8 +145,6 @@ internal class ClipPass(
         if (contours.isEmpty()) { drawScope.block(); return }
         val p = progress.coerceIn(0f, 1f)
         if (p <= 0.003f) return
-        val box = boundsScratch
-        boundsInto(contours, box)
         // Interpolated clip lists arrive with their mask prebuilt once per pair per frame;
         // static endpoint lists build into the shared scratch as before.
         val prebuilt = prebuiltMasks[contours]
@@ -161,6 +159,10 @@ internal class ClipPass(
             if (p >= 0.997f) {
                 block()
             } else {
+                // Bounds only feed the moving-edge wedge, so a fully revealed clip (the
+                // common case: no clip-reveal track) never walks every clip segment.
+                val box = boundsScratch
+                boundsInto(contours, box)
                 val axis = DirectionMath.axisFor(direction)
                 val width = (box[2] - box[0]).coerceAtLeast(1e-3f)
                 val height = (box[3] - box[1]).coerceAtLeast(1e-3f)
