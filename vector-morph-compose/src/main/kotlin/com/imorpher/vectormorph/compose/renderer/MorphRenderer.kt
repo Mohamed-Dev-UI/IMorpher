@@ -110,6 +110,12 @@ class MorphRenderer {
     /** Interpolated contour geometry per (pair, contour); rewritten each frame. */
     private val contourPathCache = HashMap<Long, Path>()
 
+    /** MorphT used for each cached contour path this frame, keyed like [contourPathCache].
+     *  Skips the re-lerp+rebuild when the same (pair, contour, morphT, reverse) is requested
+     *  multiple times within one frame (fill leg, to leg, and stroke pass all query the same
+     *  interpolated geometry). */
+    private val contourPathFrameT = HashMap<Long, Float>()
+
     /** Immutable source/target contour geometry built once per plan. */
     private val staticContourCache = HashMap<ContourData, Path>()
 
@@ -125,7 +131,7 @@ class MorphRenderer {
     // Pass collaborators: each owns the scratch masks/paths and state its pass needs.
 
     /** Clip masks and reveal clipping. */
-    private val clips = ClipPass(::staticPath)
+    private val clips = ClipPass(::staticPath, ::appendContour)
 
     /** Stroke painting and the pen-drawing reveal. */
     private val strokes = StrokePass(clips, ::staticPath, ::morphContourPath)
@@ -194,6 +200,8 @@ class MorphRenderer {
     ) {
         drawWarnings.clear()
         drawAnchors.clear()
+        contourPathFrameT.clear()
+        clips.onFrameStart()
         collectDrawAnchors = config.debug.let { debug ->
             debug != null && (debug.showStartPoints || debug.showDirection)
         }
@@ -383,7 +391,10 @@ class MorphRenderer {
         }
         mergedPathProps = Array(plan.pairs.size) { com.imorpher.vectormorph.core.animation.PathFrameValues() }
         contourPathCache.clear()
+        staticContourCache.clear()
         staticBrushResults.clear()
+        clips.onPlanChanged()
+        strokes.onPlanChanged()
         fills.onPlanChanged()
         fromExtras = Array(plan.pairs.size) { i -> plan.pairs[i].fromOnlyContours }
         toExtras = Array(plan.pairs.size) { i -> plan.pairs[i].toOnlyContours }
@@ -905,7 +916,10 @@ class MorphRenderer {
             frame.vectorBrushMode, frame.vectorPrimaryBrush, frame.vectorSecondaryBrush, frame.vectorBrushProgress,
         ) {
             custom.fill?.let { GradientInterpolator.Result.Interpolated(it.buildBrush(), 1f) }
-                ?: GradientInterpolator.interpolate(pair.fromPath?.fill, pair.toPath?.fill, morph, config.colorSpace)
+                ?: when {
+                    pair.fromPath?.fill === pair.toPath?.fill -> staticBrushResult(pair.fromPath?.fill)
+                    else -> GradientInterpolator.interpolate(pair.fromPath?.fill, pair.toPath?.fill, morph, config.colorSpace)
+                }
         }
         val strokeResult = animatedBrushResult(
             props.strokeBrushMode, props.primaryStrokeBrush, props.secondaryStrokeBrush, props.strokeBrushProgress,
@@ -913,7 +927,10 @@ class MorphRenderer {
             frame.vectorStrokeBrushProgress,
         ) {
             custom.stroke?.let { GradientInterpolator.Result.Interpolated(it.buildBrush(), 1f) }
-                ?: GradientInterpolator.interpolate(pair.fromPath?.stroke, pair.toPath?.stroke, morph, config.colorSpace)
+                ?: when {
+                    pair.fromPath?.stroke === pair.toPath?.stroke -> staticBrushResult(pair.fromPath?.stroke)
+                    else -> GradientInterpolator.interpolate(pair.fromPath?.stroke, pair.toPath?.stroke, morph, config.colorSpace)
+                }
         }
         val alpha = vectorAlpha * (alphaOverride ?: 1f)
         val fillAlpha = alpha * (props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f) * side.fillAlpha
@@ -1003,7 +1020,10 @@ class MorphRenderer {
             frame.vectorSecondaryBrush,
             frame.vectorBrushProgress,
         ) {
-            GradientInterpolator.interpolate(f.fill, t.fill, morphT, space)
+            // When both endpoints carry the same brush spec, interpolation is a no-op
+            // that rebuilds an identical brush every frame. Reuse the per-plan cache instead.
+            if (f.fill === t.fill) staticBrushResult(f.fill)
+            else GradientInterpolator.interpolate(f.fill, t.fill, morphT, space)
         }
         val strokeResult = animatedBrushResult(
             props.strokeBrushMode, props.primaryStrokeBrush, props.secondaryStrokeBrush,
@@ -1011,7 +1031,8 @@ class MorphRenderer {
             frame.vectorStrokeBrushMode, frame.vectorPrimaryStrokeBrush,
             frame.vectorSecondaryStrokeBrush, frame.vectorStrokeBrushProgress,
         ) {
-            GradientInterpolator.interpolate(f.stroke, t.stroke, morphT, space)
+            if (f.stroke === t.stroke) staticBrushResult(f.stroke)
+            else GradientInterpolator.interpolate(f.stroke, t.stroke, morphT, space)
         }
         val fillAlpha = lerp(f.fillAlpha, t.fillAlpha, morphT) *
             (props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f) *
@@ -1323,8 +1344,19 @@ class MorphRenderer {
         morphT: Float,
         reverse: Boolean = false,
     ): Path {
-        val key = pairIndex.toLong() * 4096L + contourIndex
+        // Pack (pair, contour) with the reverse flag in the lowest bit: pair in the high
+        // 32 bits, contour above the flag. Unlike a multiply-based key this cannot collide
+        // when an icon has a large contour count. reverse gets its own entry so forward and
+        // reverse versions never thrash each other.
+        val key = (pairIndex.toLong() shl 32) or (contourIndex.toLong() shl 1) or
+            (if (reverse) 1L else 0L)
         val path = contourPathCache.getOrPut(key) { Path() }
+        val stampedT = contourPathFrameT[key]
+        if (stampedT != null && stampedT == morphT) {
+            // Same (pair, contour, morphT, reverse) already computed this frame — reuse.
+            return path
+        }
+        contourPathFrameT[key] = morphT
         path.rewind()
         val from = cp.from.coords
         val to = cp.to.coords
@@ -1363,18 +1395,24 @@ class MorphRenderer {
         // was pure per-frame work.
         staticContourCache[contour]?.let { return it }
         val path = Path()
+        appendContour(path, contour)
+        staticContourCache[contour] = path
+        return path
+    }
+
+    /**
+     * Appends [contour]'s cubic segments to [path] without a cache lookup. Interpolated clip
+     * contours are rebuilt every frame, so caching them by identity would leak; [ClipPass]
+     * composes their masks straight into reusable per-pair paths instead.
+     */
+    private fun appendContour(path: Path, contour: ContourData) {
         val segs = contour.segments
-        if (segs.isEmpty()) {
-            staticContourCache[contour] = path
-            return path
-        }
+        if (segs.isEmpty()) return
         path.moveTo(segs[0].x0, segs[0].y0)
         for (s in segs) {
             path.cubicTo(s.x1, s.y1, s.x2, s.y2, s.x3, s.y3)
         }
         if (contour.closed) path.close()
-        staticContourCache[contour] = path
-        return path
     }
 
     /** Grows the lerp buffer geometrically; sized generously so growth is rare. */

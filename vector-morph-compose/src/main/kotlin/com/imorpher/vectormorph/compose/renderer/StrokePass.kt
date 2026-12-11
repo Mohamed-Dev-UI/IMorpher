@@ -23,6 +23,9 @@ import com.imorpher.vectormorph.core.reveal.DrawResolutionWarning
 import kotlin.math.hypot
 import kotlin.math.max
 
+/** Arc samples used to approximate a geometric start anchor on a measured contour. */
+private const val START_SAMPLES = 48
+
 /**
  * Stroke pass: paints strokes and extracts the visible arc of the pen-drawing reveal.
  *
@@ -46,8 +49,18 @@ internal class StrokePass(
     /** Arc-length engine behind every stroke reveal. */
     private val measure = PathMeasure()
 
+    /** Positions sampled along the measured contour for start-anchor resolution. Both
+     *  passes (bounds, then nearest point) read these, so one PathMeasure walk suffices. */
+    private val startSampleXs = FloatArray(START_SAMPLES + 1)
+    private val startSampleYs = FloatArray(START_SAMPLES + 1)
+
     /** Reversed contours for direction-ordered reveals, built once per plan. */
     private val reversedContourCache = HashMap<ContourData, ContourData>()
+
+    /** Drops per-plan state; called when the renderer switches plans. */
+    internal fun onPlanChanged() {
+        reversedContourCache.clear()
+    }
 
     /**
      * Paints the stroke of one morphing pair at [morphT], inside the caller's already
@@ -469,16 +482,19 @@ internal class StrokePass(
         if (resolvedStart == PathStart.CENTER) return 0.5f
 
         // Approximate the requested geometric anchor on the measured, normalized path.
-        val samples = 48
+        val samples = START_SAMPLES
         var best = 0f
         var bestD = Float.MAX_VALUE
 
         // anchor in path space comes from direction (TOP_RIGHT_TO_BOTTOM_LEFT etc.) —
-        // resolve against the measured path bounds
+        // resolve against the measured path bounds. Sample once and keep the positions:
+        // the nearest-point pass below reads them instead of walking the path again.
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
         for (i in 0..samples) {
             val position = measure.getPosition(len * i / samples)
+            startSampleXs[i] = position.x
+            startSampleYs[i] = position.y
             if (!position.x.isFinite() || !position.y.isFinite()) continue
             if (position.x < minX) minX = position.x
             if (position.y < minY) minY = position.y
@@ -503,9 +519,10 @@ internal class StrokePass(
         }
 
         for (i in 0..samples) {
-            val position = measure.getPosition(len * i / samples)
-            if (!position.x.isFinite() || !position.y.isFinite()) continue
-            val d = (position.x - ax) * (position.x - ax) + (position.y - ay) * (position.y - ay)
+            val px = startSampleXs[i]
+            val py = startSampleYs[i]
+            if (!px.isFinite() || !py.isFinite()) continue
+            val d = (px - ax) * (px - ax) + (py - ay) * (py - ay)
             if (d < bestD) {
                 bestD = d
                 best = i.toFloat() / samples

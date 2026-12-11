@@ -53,6 +53,12 @@ internal class TintPass {
     /** Resolved to-endpoint spec, reused while [cachedToSource] and size are stable. */
     private var cachedToSpec: BrushSpec? = null
 
+    /** Plan the cached [maxStrokeWidth] was computed for (identity comparison). */
+    private var strokeWidthPlan: MorphPlan? = null
+
+    /** Largest authored stroke width in [strokeWidthPlan]; plans are immutable. */
+    private var strokeWidthMax = 0f
+
     /** Resolves both endpoints and interpolates them at [progress]; null disables tinting. */
     fun resultFor(
         tintFrom: Any?,
@@ -213,11 +219,16 @@ internal class TintPass {
 
     /** Largest authored stroke width in [plan]'s viewport units (tint layer padding). */
     private fun maxStrokeWidth(plan: MorphPlan): Float {
+        // The plan is immutable, so the scan is needed once per plan, not once per tinted
+        // frame (paint() runs on every frame of a tinted animation).
+        if (strokeWidthPlan === plan) return strokeWidthMax
         var widest = 0f
         for (pair in plan.pairs) {
             pair.fromPath?.let { widest = max(widest, it.strokeWidth) }
             pair.toPath?.let { widest = max(widest, it.strokeWidth) }
         }
+        strokeWidthPlan = plan
+        strokeWidthMax = widest
         return widest
     }
 }

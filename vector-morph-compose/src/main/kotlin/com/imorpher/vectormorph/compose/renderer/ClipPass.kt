@@ -34,6 +34,13 @@ import kotlin.math.min
 internal class ClipPass(
     /** Immutable contour geometry as a Compose [Path] (the renderer's static cache). */
     private val pathOf: (ContourData) -> Path,
+    /**
+     * Appends one [ContourData]'s segments to a path without touching the static cache.
+     * Interpolated clip contours are fresh instances every frame, so they must not be fed
+     * to the identity-keyed [pathOf] cache — it would grow without bound while a looping
+     * animation keeps the clip masks mid-morph.
+     */
+    private val appendContour: (Path, ContourData) -> Unit,
 ) {
 
     /** Mask for directional/sweep fill and clip reveals. */
@@ -50,6 +57,27 @@ internal class ClipPass(
 
     /** Reused layer paint for [featheredSweep] (saveLayer state is reset by restore). */
     private val featherPaint = Paint()
+
+    /**
+     * Prebuilt masks for this frame's interpolated clip contours, keyed by the list instance
+     * [contoursFor] returned. Cleared at the start of every render: the lists are rebuilt per
+     * frame, so entries never accumulate across frames.
+     */
+    private val prebuiltMasks = java.util.IdentityHashMap<List<ContourData>, Path>()
+
+    /** Reusable interpolated mask path per pair (viewport-space group clips). */
+    private val interpolatedMasks = HashMap<Int, Path>()
+
+    /** Drops frame-keyed prebuilt masks; call once at the start of each render. */
+    fun onFrameStart() {
+        prebuiltMasks.clear()
+    }
+
+    /** Drops all per-plan state; call when the renderer switches plans. */
+    fun onPlanChanged() {
+        prebuiltMasks.clear()
+        interpolatedMasks.clear()
+    }
 
     /** Tight (minX, minY, maxX, maxY) of the contours' control points; zeros when empty. */
     fun boundsOf(contours: List<ContourData>): FloatArray =
@@ -87,7 +115,17 @@ internal class ClipPass(
         to: PreparedPath,
         morphT: Float,
     ): List<ContourData> = when {
-        pair.clipPairs.isNotEmpty() && morphT > 0f && morphT < 1f -> pair.interpolatedClipContours(morphT)
+        pair.clipPairs.isNotEmpty() && morphT > 0f && morphT < 1f -> {
+            // Interpolated contours are fresh immutable instances every frame, so build their
+            // mask directly into a per-pair reusable path and hand that mask to the reveal
+            // calls through [prebuiltMasks]. Never route them through the identity cache.
+            val contours = pair.interpolatedClipContours(morphT)
+            val mask = interpolatedMasks.getOrPut(pair.index) { Path() }
+            mask.rewind()
+            for (i in contours.indices) appendContour(mask, contours[i])
+            prebuiltMasks[contours] = mask
+            contours
+        }
         morphT < 0.5f -> from.clipContours
         else -> to.clipContours
     }
@@ -109,9 +147,17 @@ internal class ClipPass(
         if (p <= 0.003f) return
         val box = boundsScratch
         boundsInto(contours, box)
-        maskPath.rewind()
-        for (i in contours.indices) maskPath.addPath(pathOf(contours[i]))
-        drawScope.clipPath(maskPath) {
+        // Interpolated clip lists arrive with their mask prebuilt once per pair per frame;
+        // static endpoint lists build into the shared scratch as before.
+        val prebuilt = prebuiltMasks[contours]
+        val mask = if (prebuilt != null) {
+            prebuilt
+        } else {
+            maskPath.rewind()
+            for (i in contours.indices) maskPath.addPath(pathOf(contours[i]))
+            maskPath
+        }
+        drawScope.clipPath(mask) {
             if (p >= 0.997f) {
                 block()
             } else {
