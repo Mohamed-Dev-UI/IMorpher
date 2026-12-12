@@ -43,6 +43,10 @@ object DrawOrder {
                 sortByCorner(idx, pairs) { p -> -p.bounds[2] - p.bounds[3] }
             DrawOrderStrategy.CLOCKWISE -> sortByAngle(idx, plan, clockwise = true)
             DrawOrderStrategy.COUNTER_CLOCKWISE -> sortByAngle(idx, plan, clockwise = false)
+            DrawOrderStrategy.LEFT_TO_RIGHT -> sortByCorner(idx, pairs) { p -> p.bounds[0] }
+            DrawOrderStrategy.RIGHT_TO_LEFT -> sortByCorner(idx, pairs) { p -> -p.bounds[2] }
+            DrawOrderStrategy.TOP_TO_BOTTOM -> sortByCorner(idx, pairs) { p -> p.bounds[1] }
+            DrawOrderStrategy.BOTTOM_TO_TOP -> sortByCorner(idx, pairs) { p -> -p.bounds[3] }
             DrawOrderStrategy.CUSTOM -> sortByNames(idx, pairs, customOrder)
         }
         return idx

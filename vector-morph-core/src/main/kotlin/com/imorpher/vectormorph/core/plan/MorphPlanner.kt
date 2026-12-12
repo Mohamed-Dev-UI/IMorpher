@@ -56,9 +56,9 @@ object MorphPlanner {
         // ImageVector paths are expressed in viewport coordinates. Put both vectors in the
         // source viewport before matching so equal normalized shapes are compared and rendered
         // at the same size even when their authored viewport dimensions differ.
-        val normalizedTo = normalizeViewport(to, from.viewportWidth, from.viewportHeight, config.viewportNormalization)
-        val (rawMatches, pathWarnings) = PathMatcher.match(from, normalizedTo, config.pathMatching, config.customMappings)
-        val (matches, nearestWarnings) = if (config.missingPath == MissingPathBehavior.MORPH_FROM_NEAREST) {
+        val normalizedTo = normalizeViewport(to, from.viewportWidth, from.viewportHeight, config.geometry.viewportNormalization)
+        val (rawMatches, pathWarnings) = PathMatcher.match(from, normalizedTo, config.pairing.pathMatching, config.pairing.customMappings)
+        val (matches, nearestWarnings) = if (config.pairing.missingPath == MissingPathBehavior.MORPH_FROM_NEAREST) {
             pairNearestOrphans(rawMatches)
         } else rawMatches to emptyList()
         val matchWarnings = buildList {
@@ -83,15 +83,15 @@ object MorphPlanner {
         }
         val pairs = ArrayList<PathPairPlan>(matches.size)
 
-        val missingBehavior = if (fallbackDecision.crossfadeAll) MissingPathBehavior.FADE else config.missingPath
+        val missingBehavior = if (fallbackDecision.crossfadeAll) MissingPathBehavior.FADE else config.pairing.missingPath
         // A crossfade fallback silently discards a meaningful `missingPath` (it plans every
         // missing pair as FADE): record that conflict on the affected pairs so the report
         // escalates it (same channel `validatePlan` uses for missing-path pairs).
         val discardedMissingPath = if (
-            fallbackDecision.crossfadeAll && config.missingPath != MissingPathBehavior.FADE
+            fallbackDecision.crossfadeAll && config.pairing.missingPath != MissingPathBehavior.FADE
         ) {
             "FallbackStrategy ${fallbackDecision.strategy} crossfades every pair; " +
-                "missingPath ${config.missingPath} is ignored"
+                "missingPath ${config.pairing.missingPath} is ignored"
         } else null
 
         for ((index, match) in matches.withIndex()) {
@@ -325,7 +325,7 @@ object MorphPlanner {
         config: MorphConfiguration,
         matchWarnings: List<String>,
     ): FallbackDecision {
-        val explicit = config.fallback
+        val explicit = config.pairing.fallback
         if (explicit == FallbackStrategy.CROSSFADE) {
             return FallbackDecision(true, true, explicit, "FallbackStrategy.CROSSFADE requested")
         }
@@ -413,7 +413,7 @@ object MorphPlanner {
         // contour (to untwist against its source partner) would break parity against the
         // preserved holes, and flipping holes alone breaks it the other way. Endpoint
         // fill-rule integrity wins over twist-free correspondence under AUTO.
-        val preserveTargetWinding = config.pathDirection == PathDirectionStrategy.AUTO && toHasHole
+        val preserveTargetWinding = config.pairing.pathDirection == PathDirectionStrategy.AUTO && toHasHole
 
         val matchedFrom = BooleanArray(f.contours.size)
         val matchedTo = BooleanArray(t.contours.size)
@@ -425,7 +425,7 @@ object MorphPlanner {
         for (index in f.contours.indices) if (!matchedFrom[index]) fromOnly.add(f.contours[index])
         for (index in t.contours.indices) if (!matchedTo[index]) toOnly.add(t.contours[index])
 
-        val strokeFillDecision = decideStrokeFill(f, t, config)
+        val strokeFillDecision = decideStrokeFill(f, t)
 
         return PathPairPlan(
             index = index,
@@ -554,8 +554,8 @@ object MorphPlanner {
         targetContour = t.contours[ti],
         config = config,
         preserveTargetWinding = preserveTargetWinding,
-        customSourceOffset = config.customStartAlignments[f.name] ?: config.customStartOffsets[f.name],
-        customTargetOffset = config.customStartAlignments[t.name] ?: config.customStartOffsets[t.name],
+        customSourceOffset = config.pairing.customStartAlignments[f.name],
+        customTargetOffset = config.pairing.customStartAlignments[t.name],
     )
 
     /** Aligns two contours (winding, start point, subdivision, packing) for interpolation. */
@@ -571,13 +571,13 @@ object MorphPlanner {
         var target = targetContour
 
         // 1) winding normalization (see the path-level parity guard in [planMorphPair]).
-        val strategy = if (preserveTargetWinding) PathDirectionStrategy.PRESERVE else config.pathDirection
+        val strategy = if (preserveTargetWinding) PathDirectionStrategy.PRESERVE else config.pairing.pathDirection
         val (s, u, reversed) = ContourAligner.normalizeDirection(source, target, strategy)
         source = s; target = u
 
         // 2) start-point alignment
         val (s2, t2, offset) = ContourAligner.alignStartPoints(
-            source, target, config.startPoint,
+            source, target, config.pairing.startPoint,
             customSourceOffset = customSourceOffset,
             customTargetOffset = customTargetOffset,
         )
@@ -586,8 +586,8 @@ object MorphPlanner {
         // 3) equalize segment counts: subdivide up to the natural max, or simplify both sides
         //    when the caller set a cheaper segment budget.
         val natural = maxOf(source.segments.size, target.segments.size)
-        val budget = config.segmentBudget?.coerceAtLeast(2)?.let { minOf(it, natural) } ?: natural
-        val tolerance = config.simplificationTolerance
+        val budget = config.geometry.segmentBudget?.coerceAtLeast(2)?.let { minOf(it, natural) } ?: natural
+        val tolerance = config.geometry.simplificationTolerance
             .takeIf { it.isFinite() && it >= 0f } ?: 0f
         var a = fitToBudget(source, budget, tolerance)
         var b = fitToBudget(target, budget, tolerance)
@@ -635,26 +635,17 @@ object MorphPlanner {
         }
 
     /**
-     * Which stroke→fill choreography this pair plans. AUTO picks the draw choreography for
-     * outline→filled transitions and never emits the morph shrink, so default-rendered
-     * pairs stay pixel-stable; only an explicit [StrokeFillStrategy.MORPH] asks for it.
+     * Which stroke→fill choreography this pair plans. The old `StrokeFillStrategy` knob is
+     * gone: effect composition now owns the choreography, and the planner keeps the stable
+     * AUTO behavior (draw the stroke first for outline→filled transitions).
      */
     private fun decideStrokeFill(
         f: com.imorpher.vectormorph.core.model.PreparedPath,
         t: com.imorpher.vectormorph.core.model.PreparedPath,
-        config: MorphConfiguration,
-    ): StrokeFillDecision = when (config.strokeFill) {
-        StrokeFillStrategy.DRAW -> StrokeFillDecision(draw = true, morph = false)
-        StrokeFillStrategy.MORPH -> StrokeFillDecision(draw = false, morph = true)
-        StrokeFillStrategy.CROSSFADE -> StrokeFillDecision(draw = false, morph = false)
-        StrokeFillStrategy.AUTO -> {
-            // outline → filled: draw the stroke first, then sweep the fill in
-            StrokeFillDecision(
-                draw = f.stroke != null && f.fill == null && t.fill != null,
-                morph = false,
-            )
-        }
-    }
+    ): StrokeFillDecision = StrokeFillDecision(
+        draw = f.stroke != null && f.fill == null && t.fill != null,
+        morph = false,
+    )
 
     // ------------------------------------------------------------------ appearing / disappearing pairs
 

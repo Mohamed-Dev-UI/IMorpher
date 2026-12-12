@@ -46,7 +46,7 @@ class RendererGuardsTest {
     fun throwingCustomAnimationCallbackIsDisabledAfterFirstFailure() {
         val throwing = CustomVectorAnimation { error("boom from a custom callback") }
         val animation = VectorAnimationSpec { customAnimation(throwing) }
-        val configuration = MorphConfiguration(animation = animation)
+        val configuration = MorphConfiguration(animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation))
         val from = harness.filled("from", harness.squareAt(4f, 4f, 16f))
         val to = harness.filled("to", harness.squareAt(3f, 3f, 18f))
 

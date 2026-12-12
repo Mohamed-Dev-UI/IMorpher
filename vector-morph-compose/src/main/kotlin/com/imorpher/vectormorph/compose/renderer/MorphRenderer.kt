@@ -26,11 +26,16 @@ import com.imorpher.vectormorph.core.animation.CustomVectorPathState
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator.buildBrush
-import com.imorpher.vectormorph.core.model.DirectionTraversal
 import com.imorpher.vectormorph.core.model.DrawDirection
 import com.imorpher.vectormorph.core.model.DrawMode
+import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.customNames
+import com.imorpher.vectormorph.core.model.config.toDrawOrderStrategy
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.plan.ContourPairPlan
 import com.imorpher.vectormorph.core.plan.MorphPlan
@@ -179,21 +184,15 @@ class MorphRenderer {
     /** Fill counterpart of [missingStrokeReveals]. */
     private var missingFillReveals: Array<VectorAnimation.FillRevealConfig?> = emptyArray()
 
-    // render-order memo: recomputed only when the plan or the order configuration changes
+    // render-order memo: recomputed only when the plan or the paint order changes
 
     /** Plan the cached order was computed for (identity comparison). */
     private var cachedRenderOrderPlan: MorphPlan? = null
 
-    /** Draw-order strategy the cached order was computed for. */
-    private var cachedRenderOrderStrategy = configOrderDefault()
+    /** Paint order the cached order was computed for. */
+    private var cachedRenderOrderPaintOrder: PaintOrder? = null
 
-    /** Custom order list the cached order was computed for. */
-    private var cachedRenderOrderCustom: List<String> = emptyList()
-
-    /** keepRenderOrder value the cached order was computed for. */
-    private var cachedRenderOrderKeep = true
-
-    /** The memoized pair draw order; see [renderOrder]. */
+    /** The memoized pair paint order; see [renderOrder]. */
     private var cachedRenderOrder: IntArray = IntArray(0)
 
     // Per-pair unmatched contours per side (rebuilt with plan scratch state): each side's
@@ -235,7 +234,7 @@ class MorphRenderer {
         }
         val p = progress.coerceIn(0f, 1f)
         ensurePlanScratch(plan)
-        ensureRevealScratch(plan, config.animation)
+        ensureRevealScratch(plan, config.animation?.timeline)
 
         val vw = if (plan.from.viewportWidth > 0f) plan.from.viewportWidth else 24f
         val vh = if (plan.from.viewportHeight > 0f) plan.from.viewportHeight else 24f
@@ -268,7 +267,7 @@ class MorphRenderer {
         }
 
         val vAlpha = frame.vectorProps[PropKey.ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
-        val tintResult = tint.resultFor(tintFrom, tintTo, drawScope.size, p, config.colorSpace)
+        val tintResult = tint.resultFor(tintFrom, tintTo, drawScope.size, p, config.paint.colorSpace)
         val order = renderOrder(plan, config)
 
         fun drawIconContents() {
@@ -377,26 +376,52 @@ class MorphRenderer {
     }
 
     /**
-     * Pair indices in draw order. By default ([MorphConfiguration.keepRenderOrder]) that is
-     * declaration order — order strategies only affect stagger timing — but with
-     * keepRenderOrder = false the configured strategy reorders rendering (z-order) too.
+     * Pair indices in paint order, as configured by
+     * [com.imorpher.vectormorph.core.model.config.OrderingConfig.paintOrder]. The default
+     * [PaintOrder.DeclarationOrder] matches the historical declaration-order z-order.
+     * Stagger timing does not read this: it owns its own rank order in the timeline.
      */
     private fun renderOrder(plan: MorphPlan, config: MorphConfiguration): IntArray {
-        if (cachedRenderOrderPlan === plan && cachedRenderOrderStrategy == config.drawOrder &&
-            cachedRenderOrderCustom == config.customDrawOrder && cachedRenderOrderKeep == config.keepRenderOrder
-        ) return cachedRenderOrder
+        val order = config.ordering.paintOrder
+        if (cachedRenderOrderPlan === plan && cachedRenderOrderPaintOrder == order) return cachedRenderOrder
         cachedRenderOrderPlan = plan
-        cachedRenderOrderStrategy = config.drawOrder
-        cachedRenderOrderCustom = config.customDrawOrder
-        cachedRenderOrderKeep = config.keepRenderOrder
-        cachedRenderOrder = if (config.keepRenderOrder) IntArray(plan.pairs.size) { it }
-            else DrawOrder.orderIndices(plan, config.drawOrder, config.customDrawOrder)
+        cachedRenderOrderPaintOrder = order
+        cachedRenderOrder = DrawOrder.orderIndices(plan, order.toDrawOrderStrategy(), order.customNames())
         return cachedRenderOrder
     }
 
-    private companion object {
-        fun configOrderDefault() = com.imorpher.vectormorph.core.model.DrawOrderStrategy.BY_INDEX
+    /**
+     * Transitional bridge from the composed [com.imorpher.vectormorph.core.model.config.OrderingConfig.defaultFill]
+     * to the legacy fill-pass payloads. Removed when the effect-based fill pass consumes
+     * [FillReveal] directly (Task 6).
+     */
+    private fun MorphConfiguration.fillMode(): FillMode = when (ordering.defaultFill) {
+        FillReveal.Fade -> FillMode.FADE
+        FillReveal.Radial -> FillMode.RADIAL
+        is FillReveal.Linear -> FillMode.DIRECTIONAL
+        is FillReveal.Sweep -> FillMode.SWEEP
+        FillReveal.PathTraversal -> FillMode.PATH_TRAVERSAL
+    }
 
+    /** Direction counterpart of [fillMode]; see its transitional note. */
+    private fun MorphConfiguration.fillDirection(): DrawDirection = when (val fill = ordering.defaultFill) {
+        is FillReveal.Linear -> fill.axis.toDrawDirection()
+        is FillReveal.Sweep -> if (fill.clockwise) DrawDirection.CLOCKWISE else DrawDirection.COUNTER_CLOCKWISE
+        else -> DrawDirection.AUTO
+    }
+
+    private fun FillAxis.toDrawDirection(): DrawDirection = when (this) {
+        FillAxis.LEFT_TO_RIGHT -> DrawDirection.LEFT_TO_RIGHT
+        FillAxis.RIGHT_TO_LEFT -> DrawDirection.RIGHT_TO_LEFT
+        FillAxis.TOP_TO_BOTTOM -> DrawDirection.TOP_TO_BOTTOM
+        FillAxis.BOTTOM_TO_TOP -> DrawDirection.BOTTOM_TO_TOP
+        FillAxis.TOP_LEFT_TO_BOTTOM_RIGHT -> DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
+        FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT -> DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT
+        FillAxis.BOTTOM_LEFT_TO_TOP_RIGHT -> DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT
+        FillAxis.BOTTOM_RIGHT_TO_TOP_LEFT -> DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT
+    }
+
+    private companion object {
         /**
          * Custom animation callbacks that threw once, process-wide. A callback is disabled after
          * its first failure so a buggy per-frame callback cannot crash every subsequent frame
@@ -862,7 +887,7 @@ class MorphRenderer {
         val props = frame.pathProps[pair.index]
         var alphaOverride = props.props[PropKey.ALPHA.ordinal].takeUnless { it.isNaN() }
         val morphProgress = TimelineEvaluator.morphFraction(props.props, p)
-        val animation = config.animation
+        val animation = config.animation?.timeline
         // Only materialize the callback state when a customizer actually exists — the data
         // class was allocated per pair per frame even for the overwhelmingly common null case.
         var custom: CustomVectorPathOverrides? = null
@@ -892,7 +917,7 @@ class MorphRenderer {
         if (customFill?.fillDirection == DrawDirection.CUSTOM && custom?.fillContours == null) {
             error("DrawDirection.CUSTOM requires CustomVectorPathOverrides.fillContours for pair ${pair.index}")
         }
-        if (config.missingPath == MissingPathBehavior.CUSTOM &&
+        if (config.pairing.missingPath == MissingPathBehavior.CUSTOM &&
             (pair.kind == PairKind.FADE_IN || pair.kind == PairKind.FADE_OUT) && custom?.contours == null
         ) {
             error("MissingPathBehavior.CUSTOM requires a custom callback that returns contours for pair ${pair.index}")
@@ -903,7 +928,7 @@ class MorphRenderer {
         }
 
         when (pair.kind) {
-            PairKind.MORPH -> if (config.fallback == com.imorpher.vectormorph.core.model.FallbackStrategy.DRAW_REVEAL) {
+            PairKind.MORPH -> if (config.pairing.fallback == com.imorpher.vectormorph.core.model.FallbackStrategy.DRAW_REVEAL) {
                 drawStaticSide(pair, pair.fromPath!!, frame, (1f - p) * vectorAlpha * (alphaOverride ?: 1f), config)
                 drawMissingPathByDrawing(pair, pair.toPath!!, frame, p, config, vectorAlpha * (alphaOverride ?: 1f))
             } else drawMorphPair(pair, frame, p, config, vectorAlpha, alphaOverride)
@@ -911,7 +936,7 @@ class MorphRenderer {
                 val a = alphaOverride ?: 1f
                 val f = pair.fromPath!!
                 val t = pair.toPath!!
-                if (config.fallback == com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE) {
+                if (config.pairing.fallback == com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE) {
                     withTransform({
                         translate(f.centroidX, f.centroidY)
                         scale(1f - 0.06f * p, 1f - 0.06f * p, pivot = Offset.Zero)
@@ -987,7 +1012,7 @@ class MorphRenderer {
             custom.fill?.let { GradientInterpolator.Result.Interpolated(it.buildBrush(), 1f) }
                 ?: when {
                     pair.fromPath?.fill === pair.toPath?.fill -> staticBrushResult(pair.fromPath?.fill)
-                    else -> GradientInterpolator.interpolate(pair.fromPath?.fill, pair.toPath?.fill, morph, config.colorSpace)
+                    else -> GradientInterpolator.interpolate(pair.fromPath?.fill, pair.toPath?.fill, morph, config.paint.colorSpace)
                 }
         }
         val strokeResult = animatedBrushResult(
@@ -998,7 +1023,7 @@ class MorphRenderer {
             custom.stroke?.let { GradientInterpolator.Result.Interpolated(it.buildBrush(), 1f) }
                 ?: when {
                     pair.fromPath?.stroke === pair.toPath?.stroke -> staticBrushResult(pair.fromPath?.stroke)
-                    else -> GradientInterpolator.interpolate(pair.fromPath?.stroke, pair.toPath?.stroke, morph, config.colorSpace)
+                    else -> GradientInterpolator.interpolate(pair.fromPath?.stroke, pair.toPath?.stroke, morph, config.paint.colorSpace)
                 }
         }
         val alpha = vectorAlpha * (alphaOverride ?: 1f)
@@ -1027,11 +1052,11 @@ class MorphRenderer {
                     props = props,
                     reveal = custom.fillContours == null,
                     fillProgress = fillP,
-                    fillMode = fillCfg?.fillMode ?: config.defaultFillMode,
-                    fillDir = fillCfg?.fillDirection ?: config.defaultFillDirection,
-                    timing = config.timing,
+                    fillMode = fillCfg?.fillMode ?: config.fillMode(),
+                    fillDir = fillCfg?.fillDirection ?: config.fillDirection(),
+                    timing = config.ordering.timing,
                     customStart = customStart,
-                    honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
+                    honorDirection = true,
                     warnings = warningSink,
                 )
                 strokes.drawCustomContours(
@@ -1045,8 +1070,8 @@ class MorphRenderer {
                     drawCfg = drawCfg,
                     drawProgress = drawP,
                     customStart = customStart,
-                    timing = config.timing,
-                    honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
+                    timing = config.ordering.timing,
+                    honorDirection = true,
                     anchorCollector = if (collectDrawAnchors)
                         debugAnchorSink(transform, drawCfg?.direction ?: DrawDirection.AUTO) else null,
                     warnings = warningSink,
@@ -1079,7 +1104,7 @@ class MorphRenderer {
         val t = pair.toPath!!
         val morphT = TimelineEvaluator.morphFraction(props.props, globalP)
 
-        val space = config.colorSpace
+        val space = config.paint.colorSpace
         val fillResult = animatedBrushResult(
             props.brushMode,
             props.primaryBrush,
@@ -1152,8 +1177,8 @@ class MorphRenderer {
                 alpha = fillAlpha,
                 strokeWidth = strokeWidth,
                 props = props,
-                fillMode = fillCfg?.fillMode ?: config.defaultFillMode,
-                fillDir = fillCfg?.fillDirection ?: config.defaultFillDirection,
+                fillMode = fillCfg?.fillMode ?: config.fillMode(),
+                fillDir = fillCfg?.fillDirection ?: config.fillDirection(),
                 drawProgress = drawProgress,
                 fillProgress = fillProgress,
                 clipContours = clipContours,
@@ -1162,9 +1187,9 @@ class MorphRenderer {
                 bMinX = bMinX, bMinY = bMinY, bMaxX = bMaxX, bMaxY = bMaxY,
                 fromExtras = fromExtras.getOrNull(pair.index).orEmpty(),
                 toExtras = toExtras.getOrNull(pair.index).orEmpty(),
-                timing = config.timing,
+                timing = config.ordering.timing,
                 customStart = customStart,
-                honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
+                honorDirection = true,
                 warnings = warningSink,
             )
 
@@ -1192,8 +1217,8 @@ class MorphRenderer {
                 bMinX = bMinX, bMinY = bMinY, bMaxX = bMaxX, bMaxY = bMaxY,
                 drawProgress = drawProgress,
                 customStart = customStart,
-                timing = config.timing,
-                honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
+                timing = config.ordering.timing,
+                honorDirection = true,
                 anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform, drawCfg?.direction ?: DrawDirection.AUTO) else null,
                 warnings = warningSink,
             )
@@ -1289,7 +1314,7 @@ class MorphRenderer {
     ) {
         val props = frame.pathProps[pair.index]
         val alpha = (alphaOverride ?: 1f) * vectorAlpha
-        val behavior = config.missingPath
+        val behavior = config.pairing.missingPath
         val fade = if (appearing) p.coerceIn(0f, 1f) else (1f - p).coerceIn(0f, 1f)
 
         when (behavior) {
@@ -1367,14 +1392,14 @@ class MorphRenderer {
                 result = fillResult,
                 alpha = pathAlpha * fillAlphaOverride,
                 fillProgress = fillProgress,
-                fillMode = fillConfig?.fillMode ?: config.defaultFillMode,
-                fillDir = fillConfig?.fillDirection ?: config.defaultFillDirection,
+                fillMode = fillConfig?.fillMode ?: config.fillMode(),
+                fillDir = fillConfig?.fillDirection ?: config.fillDirection(),
                 clipProgress = clipProgress,
                 clipDirection = clipDirection,
                 props = props,
-                timing = config.timing,
+                timing = config.ordering.timing,
                 customStart = customStart,
-                honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
+                honorDirection = true,
                 warnings = warningSink,
             )
             // ---- stroke pass (with reveal / pen effect)
@@ -1388,8 +1413,8 @@ class MorphRenderer {
                 clipProgress = clipProgress,
                 clipDirection = clipDirection,
                 customStart = customStart,
-                timing = config.timing,
-                honorDirection = config.directionTraversal == DirectionTraversal.HONOR_DIRECTION,
+                timing = config.ordering.timing,
+                honorDirection = true,
                 anchorCollector = if (collectDrawAnchors)
                     debugAnchorSink(transform, drawConfig?.direction ?: DrawDirection.AUTO) else null,
                 warnings = warningSink,

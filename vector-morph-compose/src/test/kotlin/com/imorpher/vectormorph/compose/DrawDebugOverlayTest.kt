@@ -17,6 +17,7 @@ import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.DrawDirection
 import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.MorphConfiguration
+import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.model.MorphDebugOptions
 import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.plan.MorphPlanner
@@ -295,7 +296,10 @@ class DrawDebugOverlayTest {
         animation: VectorAnimationSpec,
         debug: MorphDebugOptions?,
     ): DirectFrame {
-        val config = MorphConfiguration(animation = animation, debug = debug)
+        val config = MorphConfiguration(
+            animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation),
+            debug = debug,
+        )
         val plan = MorphPlanner.plan(
             VectorCompiler.compile(lineFrom),
             VectorCompiler.compile(lineTo),
@@ -305,11 +309,11 @@ class DrawDebugOverlayTest {
         TimelineEvaluator(
             animation = animation,
             plan = plan,
-            colorSpace = config.colorSpace,
-            staggerDelay = if (config.staggerDelay > 0f) config.staggerDelay else animation.staggerDelay,
-            staggerOrder = if (config.staggerDelay > 0f) config.staggerOrder else animation.staggerOrder,
-            customDrawOrder = config.customDrawOrder,
-            timingMode = config.timing,
+            colorSpace = config.paint.colorSpace,
+            staggerDelay = animation.staggerDelay,
+            staggerOrder = animation.staggerOrder,
+            customDrawOrder = config.ordering.paintOrder.customNames(),
+            timingMode = config.ordering.timing,
         ).evaluate(0.25f, frame)
         val bitmap = Bitmap.createBitmap(harness.framePx, harness.framePx, Bitmap.Config.ARGB_8888)
         val androidCanvas = android.graphics.Canvas(bitmap)

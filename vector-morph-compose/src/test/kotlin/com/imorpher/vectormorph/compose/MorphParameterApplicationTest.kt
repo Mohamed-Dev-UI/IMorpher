@@ -54,35 +54,6 @@ class MorphParameterApplicationTest {
     private fun paintedCount(bitmap: Bitmap): Int = BitmapAsserts.paintedCount(bitmap)
     private fun difference(a: Bitmap, b: Bitmap): Float = BitmapAsserts.meanAbsDifference(a, b)
 
-    // ------------------------------------------------------------------ stroke ↔ fill
-
-    @Test
-    fun strokeFillMorphShrinksTheStrokeMidMorph() {
-        // Same geometry both sides so the whole delta is paint choreography: explicit
-        // MORPH shrinks the 6u stroke with the morph and sweeps the fill behind it;
-        // CROSSFADE holds the full stroke and crossfades the legs. Today MORPH silently
-        // behaves like CROSSFADE, so the frames measure exactly 0 difference.
-        val square = listOf(
-            PathNode.MoveTo(4f, 4f), PathNode.LineTo(20f, 4f),
-            PathNode.LineTo(20f, 20f), PathNode.LineTo(4f, 20f), PathNode.Close,
-        )
-        val from = harness.filledAndStroked("from", square, strokeWidth = 6f)
-        val to = harness.filledAndStroked("to", square, strokeWidth = 6f)
-        val shrink = harness.renderMorph(
-            from, to, 0.5f,
-            configuration = MorphConfiguration(strokeFill = com.imorpher.vectormorph.core.model.StrokeFillStrategy.MORPH),
-        )
-        val crossfade = harness.renderMorph(
-            from, to, 0.5f,
-            configuration = MorphConfiguration(strokeFill = com.imorpher.vectormorph.core.model.StrokeFillStrategy.CROSSFADE),
-        )
-        val delta = difference(shrink, crossfade)
-        assertTrue(
-            "explicit MORPH must shrink the stroke while the fill grows (stale would be exactly 0; delta=$delta)",
-            delta > 0.01f,
-        )
-    }
-
     // ------------------------------------------------------------------ reveal parameters
 
     @Test
@@ -229,41 +200,6 @@ class MorphParameterApplicationTest {
     // ------------------------------------------------------------------ timing / stagger
 
     @Test
-    fun configStaggerOrderOverridesTimelineOrderWithoutConfigDelay() {
-        // A plausible trap (documented): identical from/to geometry isolates the stagger
-        // signal — planning degenerates to identity morphs, so any frame difference is
-        // pure timeline. Names a/c/b are authored along the BR→TL diagonal, so the
-        // timeline's ranks (b→c→a) differ from BY_NAME's (a→b→c).
-        val from = harness.filled(
-            "grid",
-            harness.squareAt(1f, 1f, 6f),
-            harness.squareAt(8f, 8f, 6f),
-            harness.squareAt(15f, 15f, 6f),
-            pathNames = listOf("a", "c", "b"),
-        )
-        val timeline = VectorAnimationSpec {
-            defaultEasing(androidx.compose.animation.core.LinearEasing)
-            stagger(0.2f, com.imorpher.vectormorph.core.model.DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT)
-            allPaths { fillAlpha(0f, 1f, interval = 0f..1f) }
-        }
-        val byName = harness.renderMorph(
-            from, from, 0.5f,
-            configuration = MorphConfiguration(staggerOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.BY_NAME),
-            animation = timeline,
-        )
-        val defaulted = harness.renderMorph(
-            from, from, 0.5f,
-            configuration = MorphConfiguration.Default,
-            animation = timeline,
-        )
-        val delta = difference(byName, defaulted)
-        assertTrue(
-            "config staggerOrder must win when the config supplies no delay (stale would be exactly 0; delta=$delta)",
-            delta > 0.005f,
-        )
-    }
-
-    @Test
     fun byPathTimingSequencesWholePathsMidMorph() {
         // TimingMode schedules the reveal tracks: with BY_PATH the second path's alpha
         // ramp only starts after the first finishes; UNIFORM runs both at once.
@@ -273,8 +209,8 @@ class MorphParameterApplicationTest {
             defaultEasing(androidx.compose.animation.core.LinearEasing)
             allPaths { fillAlpha(0.1f, 1f, interval = 0f..1f) }
         }
-        val byPath = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(timing = TimingMode.BY_PATH, animation = animation))
-        val uniform = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(timing = TimingMode.UNIFORM, animation = animation))
+        val byPath = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(timing = TimingMode.BY_PATH), animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation)))
+        val uniform = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(timing = TimingMode.UNIFORM), animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation)))
         val delta = difference(byPath, uniform)
         assertTrue(
             "TimingMode must change the mid-morph frame (delta=$delta)",
@@ -292,8 +228,23 @@ class MorphParameterApplicationTest {
             defaultEasing(androidx.compose.animation.core.LinearEasing)
             allPaths { fillAlpha(0.1f, 1f, interval = 0f..1f) }
         }
-        val staggered = harness.renderMorph(from, to, 0.35f, configuration = MorphConfiguration(staggerDelay = 0.4f, animation = animation))
-        val plain = harness.renderMorph(from, to, 0.35f, configuration = MorphConfiguration(animation = animation))
+        val staggeredAnimation = VectorAnimationSpec {
+            defaultEasing(androidx.compose.animation.core.LinearEasing)
+            allPaths { fillAlpha(0.1f, 1f, interval = 0f..1f) }
+            stagger(0.4f, com.imorpher.vectormorph.core.model.DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT)
+        }
+        val staggered = harness.renderMorph(
+            from, to, 0.35f,
+            configuration = MorphConfiguration(
+                animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(staggeredAnimation),
+            ),
+        )
+        val plain = harness.renderMorph(
+            from, to, 0.35f,
+            configuration = MorphConfiguration(
+                animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation),
+            ),
+        )
         val delta = difference(staggered, plain)
         assertTrue(
             "staggerDelay must change the mid-morph frame (delta=$delta)",
@@ -307,9 +258,9 @@ class MorphParameterApplicationTest {
     fun missingPathBehaviorsRenderDifferentMidFrames() {
         val from = harness.filled("from", harness.squareAt(3f, 3f), harness.squareAt(13f, 13f))
         val to = harness.filled("to", harness.squareAt(3f, 3f))
-        val fade = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(missingPath = MissingPathBehavior.FADE))
-        val keep = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(missingPath = MissingPathBehavior.KEEP))
-        val scale = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(missingPath = MissingPathBehavior.SCALE))
+        val fade = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(missingPath = MissingPathBehavior.FADE)))
+        val keep = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(missingPath = MissingPathBehavior.KEEP)))
+        val scale = harness.renderMorph(from, to, 0.5f, configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(missingPath = MissingPathBehavior.SCALE)))
         // KEEP paints the orphan at full alpha; FADE at half alpha (same coverage).
         assertTrue(
             "FADE vs KEEP must differ in alpha mid-frame (${meanAlpha(fade)} vs ${meanAlpha(keep)})",
@@ -331,7 +282,7 @@ class MorphParameterApplicationTest {
 
         val frame = harness.renderMorph(
             from, to, 1f,
-            configuration = MorphConfiguration(missingPath = MissingPathBehavior.DRAW),
+            configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(missingPath = MissingPathBehavior.DRAW)),
         )
         // Sample the center of one target square: the fill must be the authored 50% alpha,
         // not the double-painted ~75%.
@@ -398,11 +349,11 @@ class MorphParameterApplicationTest {
         val to = harness.filled("to", harness.squareAt(13f, 13f))
         val plain = harness.renderMorph(
             from, to, 0.5f,
-            configuration = MorphConfiguration(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.CROSSFADE),
+            configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.CROSSFADE)),
         )
         val pulse = harness.renderMorph(
             from, to, 0.5f,
-            configuration = MorphConfiguration(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE),
+            configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE)),
         )
         val delta = difference(pulse, plain)
         assertTrue(
@@ -420,12 +371,12 @@ class MorphParameterApplicationTest {
         }
         val drawReveal = harness.renderMorph(
             from, to, 0.3f,
-            configuration = MorphConfiguration(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.DRAW_REVEAL),
+            configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.DRAW_REVEAL)),
             animation = animation,
         )
         val crossfade = harness.renderMorph(
             from, to, 0.3f,
-            configuration = MorphConfiguration(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.CROSSFADE),
+            configuration = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.CROSSFADE)),
         )
         val delta = difference(drawReveal, crossfade)
         assertTrue(

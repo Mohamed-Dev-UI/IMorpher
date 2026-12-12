@@ -119,7 +119,7 @@ class RecompositionContractTest {
             allPaths { fillAlpha(0f, 1f, interval = 0f..1f) }
         }
         val configuration = mutableStateOf(
-            MorphConfiguration(timing = TimingMode.UNIFORM, animation = animation),
+            MorphConfiguration(ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(timing = TimingMode.UNIFORM), animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation)),
         )
         composeRule.setContent {
             Box(Modifier.size(frame.dp)) {
@@ -138,7 +138,7 @@ class RecompositionContractTest {
 
         // Timing-only recomposition (planning key unchanged): path 0 saturates, path 1 vanishes.
         composeRule.runOnIdle {
-            configuration.value = MorphConfiguration(timing = TimingMode.BY_PATH, animation = animation)
+            configuration.value = MorphConfiguration(ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(timing = TimingMode.BY_PATH), animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation))
         }
         composeRule.waitForIdle()
         val byPath = captureFrame()

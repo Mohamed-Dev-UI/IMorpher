@@ -275,7 +275,7 @@ class AllCombinationsScanTest {
             showPathMatching = true
             markerArcFraction = 0.4f
         }
-        val config = debugState.toConfiguration().copy(segmentBudget = 4)
+        val config = debugState.toConfiguration().copy(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(segmentBudget = 4))
 
         val failures = ArrayList<String>()
         for ((fromName, toName) in IconCatalog.pairs) {

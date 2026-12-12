@@ -111,32 +111,38 @@ class CoreApiSurfaceTest {
     @Test
     fun configurationAndDebugSurfaceCompiles() {
         val config = MorphConfiguration(
-            pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.AUTO,
-            startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.AUTO,
-            pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.AUTO,
-            drawOrder = DrawOrderStrategy.BY_INDEX,
-            customDrawOrder = emptyList(),
-            missingPath = com.imorpher.vectormorph.core.model.MissingPathBehavior.FADE,
-            fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.AUTO,
-            timing = com.imorpher.vectormorph.core.model.TimingMode.BY_PATH_LENGTH,
-            colorSpace = ColorInterpolationSpace.SRGB,
-            strokeFill = com.imorpher.vectormorph.core.model.StrokeFillStrategy.AUTO,
+            pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(
+                pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.AUTO,
+                startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.AUTO,
+                pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.AUTO,
+                missingPath = com.imorpher.vectormorph.core.model.MissingPathBehavior.FADE,
+                fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.AUTO,
+                customMappings = emptyList(),
+            ),
+            geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(
+                segmentBudget = 16,
+                simplificationTolerance = 0.25f,
+                viewportNormalization = ViewportNormalization.FIT,
+            ),
+            paint = com.imorpher.vectormorph.core.model.config.PaintConfig(
+                colorSpace = ColorInterpolationSpace.SRGB,
+            ),
+            ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(
+                paintOrder = com.imorpher.vectormorph.core.model.config.PaintOrder.DeclarationOrder,
+                timing = com.imorpher.vectormorph.core.model.TimingMode.BY_PATH_LENGTH,
+                defaultFill = com.imorpher.vectormorph.core.model.effect.FillReveal.Linear(
+                    com.imorpher.vectormorph.core.model.effect.FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT,
+                ),
+            ),
             animation = null,
-            staggerDelay = 0f,
-            staggerOrder = DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT,
-            customMappings = emptyList(),
-            customDrawAnchors = emptyMap(),
-            defaultFillMode = FillMode.DIRECTIONAL,
-            defaultFillDirection = DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT,
-            debug = MorphDebugOptions(showPathNumbers = true, markerArcFraction = 0.5f),
-            keepRenderOrder = true,
-            directionTraversal = com.imorpher.vectormorph.core.model.DirectionTraversal.HONOR_DIRECTION,
-            segmentBudget = 16,
-            simplificationTolerance = 0.25f,
-            viewportNormalization = ViewportNormalization.FIT,
+            diagnostics = com.imorpher.vectormorph.core.model.config.DiagnosticsConfig.Strict,
+            debug = com.imorpher.vectormorph.core.model.config.DebugConfig(
+                showPathNumbers = true,
+                markerArcFraction = 0.5f,
+            ),
         )
 
-        assertEquals(16, config.segmentBudget)
+        assertEquals(16, config.geometry.segmentBudget)
         assertEquals(0.5f, config.debug?.markerArcFraction ?: 0f, 0f)
         assertNotNull(MorphConfiguration.Default)
 

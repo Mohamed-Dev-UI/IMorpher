@@ -75,7 +75,7 @@ class SubdividerReduceTest {
         val plan = MorphPlanner.plan(
             from,
             to,
-            MorphConfiguration(segmentBudget = 8, simplificationTolerance = Float.MAX_VALUE),
+            MorphConfiguration(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(segmentBudget = 8, simplificationTolerance = Float.MAX_VALUE)),
         )
 
         val contourPairs = plan.pairs.flatMap { it.contourPairs }
@@ -98,12 +98,12 @@ class SubdividerReduceTest {
         val invalidPlan = MorphPlanner.plan(
             from,
             to,
-            MorphConfiguration(segmentBudget = 8, simplificationTolerance = Float.NaN),
+            MorphConfiguration(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(segmentBudget = 8, simplificationTolerance = Float.NaN)),
         )
         val zeroTolerancePlan = MorphPlanner.plan(
             from,
             to,
-            MorphConfiguration(segmentBudget = 8, simplificationTolerance = 0f),
+            MorphConfiguration(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(segmentBudget = 8, simplificationTolerance = 0f)),
         )
 
         val invalidCounts = invalidPlan.pairs.flatMap { it.contourPairs }

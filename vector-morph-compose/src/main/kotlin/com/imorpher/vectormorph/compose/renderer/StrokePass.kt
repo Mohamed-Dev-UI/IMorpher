@@ -632,18 +632,16 @@ private fun DrawScope.drawPathP(path: Path, brush: Brush, alpha: Float, style: S
 }
 
 /**
- * Resolves the `PathStart.CUSTOM` draw anchor for one stroke-reveal site:
- * [MorphConfiguration.customDrawAnchors] first (the new per-path draw anchor map), then
- * [MorphConfiguration.customStartOffsets] (legacy fallback for one release), with the same
- * `from`-then-`to` name precedence at every site. One definition for all three call sites
- * fixes the plan's C4 inconsistency (the pair pass used `from ?: to`, the static sites only
- * looked at their own name); the static single-path sites pass their own path name for
- * both legs.
+ * Resolves the custom pen anchor for one stroke-reveal site from
+ * [com.imorpher.vectormorph.core.model.config.PairingConfig.customStartAlignments], with the
+ * same `from`-then-`to` name precedence at every site. The static single-path sites pass
+ * their own path name for both legs.
+ *
+ * Transitional: once the renderer consumes resolved [MorphEffect] applications (Task 6),
+ * pen anchors arrive as [com.imorpher.vectormorph.core.model.effect.StrokeReveal.AlongPath]
+ * anchors and this helper disappears.
  */
-@Suppress("DEPRECATION") // customStartOffsets is the documented legacy draw-anchor fallback
 internal fun drawAnchorFor(config: MorphConfiguration, fromName: String, toName: String): Float =
-    config.customDrawAnchors[fromName]
-        ?: config.customDrawAnchors[toName]
-        ?: config.customStartOffsets[fromName]
-        ?: config.customStartOffsets[toName]
+    config.pairing.customStartAlignments[fromName]
+        ?: config.pairing.customStartAlignments[toName]
         ?: 0f

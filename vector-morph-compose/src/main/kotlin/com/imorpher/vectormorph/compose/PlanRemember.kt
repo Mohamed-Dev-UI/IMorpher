@@ -18,6 +18,7 @@ import com.imorpher.vectormorph.core.animation.TimelineEvaluator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.MorphConfiguration
+import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.model.planningKey
 import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.plan.MorphPlan
@@ -47,28 +48,21 @@ internal fun VectorPlanCanvas(
     alignment: Alignment,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    // The [animation] parameter shadows [configuration.animation]; both callers pass the
-    // identical value, so there is nothing to fall back through.
+    // The timeline owns its stagger schedule; the configuration only supplies paint order
+    // names for explicit custom ranking. No config-level stagger shadows the timeline.
     val evaluator = remember(
-        plan, animation, configuration.colorSpace,
-        configuration.staggerDelay, configuration.staggerOrder,
-        configuration.customDrawOrder, configuration.timing,
+        plan, animation, configuration.paint.colorSpace,
+        configuration.ordering.paintOrder, configuration.ordering.timing,
     ) {
         animation?.let {
-            // Field-by-field stagger override: the config competes with the timeline as a
-            // pair, not against staggerDelay===0 — an order-only override (delay 0) must
-            // still replace the timeline's rank order while an unset delay keeps the
-            // timeline's own delay.
-            val configSuppliesStagger = configuration.staggerDelay > 0f ||
-                configuration.staggerOrder != MorphConfiguration.Default.staggerOrder
             TimelineEvaluator(
                 animation = it,
                 plan = plan,
-                colorSpace = configuration.colorSpace,
-                staggerDelay = if (configuration.staggerDelay > 0f) configuration.staggerDelay else it.staggerDelay,
-                staggerOrder = if (configSuppliesStagger) configuration.staggerOrder else it.staggerOrder,
-                customDrawOrder = configuration.customDrawOrder,
-                timingMode = configuration.timing,
+                colorSpace = configuration.paint.colorSpace,
+                staggerDelay = it.staggerDelay,
+                staggerOrder = it.staggerOrder,
+                customDrawOrder = configuration.ordering.paintOrder.customNames(),
+                timingMode = configuration.ordering.timing,
             )
         }
     }

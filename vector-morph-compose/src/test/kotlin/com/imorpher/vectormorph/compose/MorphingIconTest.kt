@@ -147,7 +147,7 @@ class MorphingIconTest {
     fun isPreparedProbesTheCallerSConfiguration() {
         val from = square("from", 4f, 5f)
         val to = square("to", 3f, 6f)
-        val warmConfig = MorphConfiguration(fallback = FallbackStrategy.BEST_EFFORT)
+        val warmConfig = MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.BEST_EFFORT))
 
         assertFalse(MorphPrecompiler.isPrepared(from, to, warmConfig))
         runBlocking { MorphPrecompiler.warm(from, to, warmConfig) }

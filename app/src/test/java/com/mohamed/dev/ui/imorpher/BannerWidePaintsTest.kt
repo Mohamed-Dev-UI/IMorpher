@@ -59,7 +59,7 @@ class BannerWidePaintsTest {
                     from = IconCatalog.icon("BannerWide"),
                     to = IconCatalog.icon("AddCircleOutline"),
                     progress = 1f,
-                    configuration = MorphConfiguration(viewportNormalization = normalization),
+                    configuration = MorphConfiguration(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(viewportNormalization = normalization)),
                     contentDescription = null,
                     width = frameW.dp,
                     height = frameH.dp,

@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
+import com.imorpher.vectormorph.core.model.config.AnimationConfig
 
 /** Fully manual animation driver: the caller owns progress and can seek deterministically. */
 @Composable
@@ -120,7 +121,7 @@ private fun VectorAnimatorCore(
     width: Dp,
     height: Dp,
 ) {
-    val configuration = animation.configuration.copy(animation = animation.animation)
+    val configuration = animation.configuration.copy(animation = animation.animation?.let { AnimationConfig(it) } ?: animation.configuration.animation)
     val plan = rememberPlan(animation.vector, animation.vector, configuration)
     VectorPlanCanvas(
         plan = plan,

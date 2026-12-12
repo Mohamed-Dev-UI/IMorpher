@@ -54,7 +54,7 @@ fun MorphingIcon(
     }
 
     val renderConfiguration = if (preference == MotionPreference.CROSSFADE_ONLY) {
-        configuration.copy(fallback = FallbackStrategy.CROSSFADE)
+        configuration.copy(pairing = configuration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
     } else {
         configuration
     }

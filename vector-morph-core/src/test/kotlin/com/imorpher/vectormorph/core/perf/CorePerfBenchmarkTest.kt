@@ -297,7 +297,7 @@ class CorePerfBenchmarkTest {
         measure("plan.typical cold (BY_INDEX+MATCH_SOURCE)") {
             MorphPlanner.plan(
                 fromPrepared, toPrepared,
-                config.copy(pathMatching = PathMatchingStrategy.BY_INDEX, startPoint = StartPointStrategy.MATCH_SOURCE),
+                config.copy(pairing = config.pairing.copy(pathMatching = PathMatchingStrategy.BY_INDEX, startPoint = StartPointStrategy.MATCH_SOURCE)),
             )
         }
         val largeFromPrepared = VectorCompiler.compile(largeFrom)

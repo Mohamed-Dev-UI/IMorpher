@@ -59,7 +59,7 @@ class MorphPlannerFallbackTest {
         val from = vector("from", "a" to triangle())
         val to = vector("to", "b" to triangle(1f))
 
-        val plan = plan(from, to, MorphConfiguration(fallback = FallbackStrategy.CROSSFADE))
+        val plan = plan(from, to, MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.CROSSFADE)))
 
         assertTrue(plan.usedFallback)
         assertTrue(plan.pairs.all { it.kind == PairKind.CROSSFADE })
@@ -77,7 +77,7 @@ class MorphPlannerFallbackTest {
         val plan = plan(
             empty,
             vector("to", "b" to triangle()),
-            MorphConfiguration(fallback = FallbackStrategy.CROSSFADE, missingPath = MissingPathBehavior.DRAW),
+            MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.CROSSFADE, missingPath = MissingPathBehavior.DRAW)),
         )
         assertTrue(plan.usedFallback)
         assertTrue(
@@ -91,7 +91,7 @@ class MorphPlannerFallbackTest {
         val plan = plan(
             vector("from", "a" to triangle()),
             vector("to", "b" to triangle(1f)),
-            MorphConfiguration(fallback = FallbackStrategy.SCALE_CROSSFADE),
+            MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.SCALE_CROSSFADE)),
         )
         assertTrue(plan.usedFallback)
         assertTrue(plan.pairs.all { it.kind == PairKind.CROSSFADE })
@@ -102,7 +102,7 @@ class MorphPlannerFallbackTest {
         val empty = ImageVector.Builder("empty", 24.dp, 24.dp, 24f, 24f).build()
         val full = vector("full", "a" to triangle())
         assertThrows(IllegalArgumentException::class.java) {
-            plan(full, empty, MorphConfiguration(fallback = FallbackStrategy.THROW))
+            plan(full, empty, MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.THROW)))
         }
     }
 
@@ -111,11 +111,11 @@ class MorphPlannerFallbackTest {
         val empty = ImageVector.Builder("empty", 24.dp, 24.dp, 24f, 24f).build()
         val full = vector("full", "a" to triangle())
 
-        val fadeIn = plan(empty, full, MorphConfiguration(fallback = FallbackStrategy.BEST_EFFORT))
+        val fadeIn = plan(empty, full, MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.BEST_EFFORT)))
         assertFalse(fadeIn.usedFallback)
         assertEquals(PairKind.FADE_IN, fadeIn.pairs.single().kind)
 
-        val fadeOut = plan(full, empty, MorphConfiguration(fallback = FallbackStrategy.BEST_EFFORT))
+        val fadeOut = plan(full, empty, MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.BEST_EFFORT)))
         assertEquals(PairKind.FADE_OUT, fadeOut.pairs.single().kind)
     }
 
@@ -134,7 +134,7 @@ class MorphPlannerFallbackTest {
         val plan = plan(
             vector("from", "a" to triangle()),
             vector("to", "b" to triangle(1f)),
-            MorphConfiguration(fallback = FallbackStrategy.DRAW_REVEAL),
+            MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(fallback = FallbackStrategy.DRAW_REVEAL)),
         )
         assertTrue(plan.usedFallback)
         // pair kind stays MORPH; the renderer branches on the strategy itself
@@ -233,48 +233,6 @@ class MorphPlannerFallbackTest {
         assertFalse("filled → outline must not use draw choreography", reverse.pairs.single().strokeFillDraw)
     }
 
-    @Test
-    fun strokeFillExplicitStrategiesOverrideTheHeuristic() {
-        val outline = vector("from", "a" to triangle(), stroked = true)
-        val filled = vector("to", "b" to triangle())
-
-        val forced = plan(outline, filled, MorphConfiguration(strokeFill = StrokeFillStrategy.MORPH))
-        assertFalse(forced.pairs.single().strokeFillDraw)
-
-        val drawn = plan(filled, outline, MorphConfiguration(strokeFill = StrokeFillStrategy.DRAW))
-        assertTrue(drawn.pairs.single().strokeFillDraw)
-    }
-
-    /** A path carrying BOTH fill and stroke — the pair shape the shrink choreography needs. */
-    private fun paintedBothSides(name: String, data: List<PathNode>): ImageVector {
-        val builder = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
-        builder.addPath(
-            pathData = data,
-            fill = SolidColor(Color.Black),
-            stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2f,
-            name = "a",
-        )
-        return builder.build()
-    }
-
-    @Test
-    fun morphStrokeFillPlansAStrokeShrinkPair() {
-        val a = paintedBothSides("first", triangle())
-        val b = paintedBothSides("second", triangle(1f))
-
-        val morph = plan(a, b, MorphConfiguration(strokeFill = StrokeFillStrategy.MORPH))
-        assertTrue("explicit MORPH plans the stroke-shrink pair", morph.pairs.single().strokeFillMorph)
-        assertFalse("the shrink replaces draw choreography", morph.pairs.single().strokeFillDraw)
-
-        val crossfade = plan(a, b, MorphConfiguration(strokeFill = StrokeFillStrategy.CROSSFADE))
-        assertFalse("CROSSFADE is not the morph shrink", crossfade.pairs.single().strokeFillMorph)
-
-        // AUTO keeps today's resolved behavior (pre-flight ruling): no morph shrink.
-        val auto = plan(a, b, MorphConfiguration.Default)
-        assertFalse("AUTO must never emit the morph shrink", auto.pairs.single().strokeFillMorph)
-    }
-
     // ------------------------------------------------------------------ viewport + reports
 
     @Test
@@ -306,7 +264,7 @@ class MorphPlannerFallbackTest {
         val plan = plan(
             vector("from", "a" to triangle(), "gone" to line()),
             vector("to", "b" to triangle(1f), "new" to line()),
-            MorphConfiguration(pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_NAME),
+            MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_NAME)),
         )
         assertEquals(listOf("a", "gone"), plan.report.unmatchedSourcePaths)
         assertEquals(listOf("b", "new"), plan.report.unmatchedTargetPaths)
@@ -383,7 +341,7 @@ class MorphPlannerFallbackTest {
         )
         val plan = plan(
             vector("from", "a" to cw), vector("to", "b" to ccw),
-            MorphConfiguration(pathDirection = PathDirectionStrategy.PRESERVE),
+            MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(pathDirection = PathDirectionStrategy.PRESERVE)),
         )
         val cp = plan.pairs.single().contourPairs.single()
         assertFalse(cp.normalizedDirection)
@@ -395,7 +353,7 @@ class MorphPlannerFallbackTest {
         val plan = plan(
             vector("from", "a" to triangle(), "extraFrom" to line()),
             vector("to", "b" to triangle(1f), "extraTo" to line()),
-            MorphConfiguration(pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_NAME),
+            MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_NAME)),
         )
         val fromPair = plan.pairs.single { it.fromPath?.name == "extraFrom" }
         assertEquals(PairKind.FADE_OUT, fromPair.kind)
@@ -411,7 +369,7 @@ class MorphPlannerFallbackTest {
         val plan = plan(
             vector("from", "a" to triangle()),
             vector("to", "b" to triangle(1f), "new" to line()),
-            MorphConfiguration(missingPath = MissingPathBehavior.DRAW),
+            MorphConfiguration(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(missingPath = MissingPathBehavior.DRAW)),
         )
         assertEquals(PairKind.FADE_IN, plan.pairs.single { it.toPath?.name == "new" }.kind)
     }

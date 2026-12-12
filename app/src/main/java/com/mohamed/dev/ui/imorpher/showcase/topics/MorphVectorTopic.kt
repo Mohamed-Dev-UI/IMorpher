@@ -101,7 +101,11 @@ fun MissingPathShowcase() {
                         from = IconCatalog.icon(IconPairs.play.first),
                         to = IconCatalog.icon(IconPairs.archive.first),
                         progress = progress,
-                        configuration = MorphConfiguration(missingPath = behavior),
+                        configuration = EngineConfiguration(
+                            pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(
+                                missingPath = behavior,
+                            ),
+                        ),
                         contentDescription = "Missing path morph icon",
                         width = 52.dp,
                         height = 52.dp,
@@ -153,7 +157,11 @@ fun ViewportNormalizationShowcase() {
                         from = IconCatalog.icon("BannerWide"),
                         to = IconCatalog.icon("AddCircleOutline"),
                         progress = progress,
-                        configuration = EngineConfiguration(viewportNormalization = normalization),
+                        configuration = EngineConfiguration(
+                            geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(
+                                viewportNormalization = normalization,
+                            ),
+                        ),
                         contentDescription = "Viewport morph icon",
                         width = 96.dp,
                         height = 40.dp,
@@ -273,9 +281,3 @@ internal fun VectorPreview(state: ShowcaseState, progress: Float) {
         }
     }
 }
-
-/** Local alias to keep the engine configuration import short in this file. */
-private fun MorphConfiguration(
-    missingPath: MissingPathBehavior,
-): com.imorpher.vectormorph.core.model.MorphConfiguration =
-    com.imorpher.vectormorph.core.model.MorphConfiguration(missingPath = missingPath)

@@ -67,8 +67,8 @@ class ComposeApiSurfaceTest {
         assertNotNull(definition.vector)
         assertNotNull(definition.animation)
 
-        val configured = definition.copy(configuration = MorphConfiguration.Default.copy(segmentBudget = 8))
-        assertEquals(8, configured.configuration.segmentBudget)
+        val configured = definition.copy(configuration = MorphConfiguration.Default.copy(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(segmentBudget = 8)))
+        assertEquals(8, configured.configuration.geometry.segmentBudget)
 
         assertNotNull(MorphCaches)
     }

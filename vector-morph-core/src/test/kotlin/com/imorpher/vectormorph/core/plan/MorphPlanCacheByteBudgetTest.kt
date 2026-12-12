@@ -104,11 +104,16 @@ class MorphPlanCacheByteBudgetTest {
         val second = cache.getOrPut(
             plan.from, plan.to,
             MorphConfiguration.Default.copy(
-                debug = MorphDebugOptions(showCentroids = true),
-                colorSpace = ColorInterpolationSpace.OKLAB,
-                defaultFillMode = FillMode.RADIAL,
-                keepRenderOrder = false,
-                timing = TimingMode.BY_COMMAND,
+                diagnostics = com.imorpher.vectormorph.core.model.config.DiagnosticsConfig.Permissive,
+                paint = com.imorpher.vectormorph.core.model.config.PaintConfig(
+                    colorSpace = ColorInterpolationSpace.OKLAB,
+                ),
+                ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(
+                    paintOrder = com.imorpher.vectormorph.core.model.config.PaintOrder.ByName,
+                    timing = TimingMode.BY_COMMAND,
+                    defaultFill = com.imorpher.vectormorph.core.model.effect.FillReveal.Radial,
+                ),
+                debug = com.imorpher.vectormorph.core.model.config.DebugConfig(showCentroids = true),
             ),
         ) { error("render-only config changes must not re-plan") }
 
@@ -129,8 +134,8 @@ class MorphPlanCacheByteBudgetTest {
         cache.getOrPut(plan.from, plan.to, MorphConfiguration.Default) { plan }
         val retarget = cache.getOrPut(
             plan.from, plan.to,
-            MorphConfiguration.Default.copy(startPoint = StartPointStrategy.MATCH_SOURCE),
-        ) { MorphPlanner.plan(plan.from, plan.to, MorphConfiguration.Default.copy(startPoint = StartPointStrategy.MATCH_SOURCE)) }
+            MorphConfiguration.Default.copy(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(startPoint = StartPointStrategy.MATCH_SOURCE)),
+        ) { MorphPlanner.plan(plan.from, plan.to, MorphConfiguration.Default.copy(pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(startPoint = StartPointStrategy.MATCH_SOURCE))) }
 
         assertEquals(2, cache.size)
         assertNotSame(plan, retarget)

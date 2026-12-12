@@ -302,9 +302,9 @@ class VectorAnimationBuilderTest {
     fun morphProgressConfigurationRoundTripsThroughThePlanConfig() {
         // The configuration carries the animation; planning must not mutate it.
         val animation = VectorAnimation { defaultEasing(LinearEasing) }
-        val config = MorphConfiguration(animation = animation, timing = TimingMode.BY_PATH)
+        val config = MorphConfiguration(animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation), ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(timing = TimingMode.BY_PATH))
         val plan = MorphPlanner.plan(prepared(), prepared(), config)
         assertTrue(plan.pairs.isNotEmpty())
-        assertEquals(TimingMode.BY_PATH, config.timing)
+        assertEquals(TimingMode.BY_PATH, config.ordering.timing)
     }
 }

@@ -27,6 +27,9 @@ import com.imorpher.vectormorph.core.model.PathMapping
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
 import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.config.OrderingConfig
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.PairingConfig
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import com.imorpher.vectormorph.core.plan.PairKind
 import com.imorpher.vectormorph.core.reveal.DrawOrder
@@ -58,9 +61,11 @@ class MorphPlanningTest {
             VectorCompiler.compile(from),
             VectorCompiler.compile(to),
             MorphConfiguration(
-                pathMatching = PathMatchingStrategy.CUSTOM,
-                customMappings = listOf(PathMapping("outline", "body"), PathMapping("detail", "detail")),
-                missingPath = MissingPathBehavior.DRAW,
+                pairing = PairingConfig(
+                    pathMatching = PathMatchingStrategy.CUSTOM,
+                    customMappings = listOf(PathMapping("outline", "body"), PathMapping("detail", "detail")),
+                    missingPath = MissingPathBehavior.DRAW,
+                ),
             ),
         )
 
@@ -75,10 +80,12 @@ class MorphPlanningTest {
         val from = vector("source", "source" to triangle())
         val to = vector("target", "target" to triangle(1f))
         val config = MorphConfiguration(
-            pathMatching = PathMatchingStrategy.CUSTOM,
-            customMappings = listOf(
-                PathMapping("missing-source", "target"),
-                PathMapping("source", "missing-target"),
+            pairing = PairingConfig(
+                pathMatching = PathMatchingStrategy.CUSTOM,
+                customMappings = listOf(
+                    PathMapping("missing-source", "target"),
+                    PathMapping("source", "missing-target"),
+                ),
             ),
         )
 
@@ -109,9 +116,7 @@ class MorphPlanningTest {
             prepared,
             prepared,
             MorphConfiguration(
-                drawOrder = DrawOrderStrategy.CUSTOM,
-                keepRenderOrder = false,
-                customDrawOrder = listOf("ghost", "right"),
+                ordering = OrderingConfig(paintOrder = PaintOrder.Custom(listOf("ghost", "right"))),
             ),
         )
 
@@ -126,9 +131,7 @@ class MorphPlanningTest {
             prepared,
             prepared,
             MorphConfiguration(
-                drawOrder = DrawOrderStrategy.CUSTOM,
-                keepRenderOrder = false,
-                customDrawOrder = listOf("right"),
+                ordering = OrderingConfig(paintOrder = PaintOrder.Custom(listOf("right"))),
             ),
         )
         assertTrue(partialPlan.report.issues.none { it.category == "custom-order-name-not-found" })
@@ -147,8 +150,10 @@ class MorphPlanningTest {
             VectorCompiler.compile(from),
             VectorCompiler.compile(to),
             MorphConfiguration(
-                pathMatching = PathMatchingStrategy.CUSTOM,
-                customMappings = listOf(PathMapping("", "target")),
+                pairing = PairingConfig(
+                    pathMatching = PathMatchingStrategy.CUSTOM,
+                    customMappings = listOf(PathMapping("", "target")),
+                ),
             ),
         )
 
@@ -180,9 +185,11 @@ class MorphPlanningTest {
             VectorCompiler.compile(from),
             VectorCompiler.compile(to),
             MorphConfiguration(
-                pathMatching = PathMatchingStrategy.CUSTOM,
-                customMappings = listOf(PathMapping("known", "known")),
-                missingPath = MissingPathBehavior.MORPH_FROM_NEAREST,
+                pairing = PairingConfig(
+                    pathMatching = PathMatchingStrategy.CUSTOM,
+                    customMappings = listOf(PathMapping("known", "known")),
+                    missingPath = MissingPathBehavior.MORPH_FROM_NEAREST,
+                ),
             ),
         )
 
@@ -681,7 +688,7 @@ class MorphPlanningTest {
     }
 
 @Test
-    fun customStartAlignmentsResolveBeforeTheDeprecatedOffsetsMap() {
+    fun customStartAlignmentsResolveInThePlanner() {
         val square = listOf(
             PathNode.MoveTo(2f, 2f),
             PathNode.LineTo(22f, 2f),
@@ -691,23 +698,20 @@ class MorphPlanningTest {
         val from = VectorCompiler.compile(vector("from", "p" to square))
         val to = VectorCompiler.compile(vector("to", "p" to square))
 
-        fun alignedOffset(alignments: Map<String, Float>, legacy: Map<String, Float>): Float =
+        fun alignedOffset(alignments: Map<String, Float>): Float =
             MorphPlanner.plan(
                 from,
                 to,
                 MorphConfiguration(
-                    startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.CUSTOM,
-                    customStartAlignments = alignments,
-                    customStartOffsets = legacy,
+                    pairing = PairingConfig(
+                        startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.CUSTOM,
+                        customStartAlignments = alignments,
+                    ),
                 ),
             ).pairs.single().contourPairs!!.single().startAlignmentOffset
 
-        // The modern home reproduces the legacy alignment exactly.
-        assertEquals(0.25f, alignedOffset(alignments = emptyMap(), legacy = mapOf("p" to 0.25f)), 1e-3f)
-        assertEquals(0.25f, alignedOffset(alignments = mapOf("p" to 0.25f), legacy = emptyMap()), 1e-3f)
-
-        // ...and wins over the deprecated map when both are populated.
-        assertEquals(0.0f, alignedOffset(alignments = mapOf("p" to 0.0f), legacy = mapOf("p" to 0.25f)), 1e-3f)
+        assertEquals(0.25f, alignedOffset(alignments = mapOf("p" to 0.25f)), 1e-3f)
+        assertEquals(0.0f, alignedOffset(alignments = mapOf("p" to 0.0f)), 1e-3f)
     }
 
     private fun triangle(offset: Float = 0f) = listOf(

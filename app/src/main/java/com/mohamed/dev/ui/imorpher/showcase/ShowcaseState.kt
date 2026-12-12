@@ -18,6 +18,15 @@ import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.MorphDebugOptions
+import com.imorpher.vectormorph.core.model.config.DebugConfig
+import com.imorpher.vectormorph.core.model.config.GeometryConfig
+import com.imorpher.vectormorph.core.model.config.OrderingConfig
+import com.imorpher.vectormorph.core.model.config.PaintConfig
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.PairingConfig
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
@@ -302,30 +311,71 @@ object TintBuilders {
 
 /** Builds a [MorphConfiguration] from the playground's shared choices. */
 fun ShowcaseState.toConfiguration(): MorphConfiguration = MorphConfiguration(
-    pathMatching = pathMatching,
-    startPoint = startPoint,
-    pathDirection = pathDirection,
-    drawOrder = drawOrder,
-    customDrawOrder = customDrawOrderNames,
-    missingPath = missingPath,
-    fallback = fallback,
-    timing = timing,
-    colorSpace = colorSpace,
-    strokeFill = strokeFill,
+    pairing = PairingConfig(
+        pathMatching = pathMatching,
+        startPoint = startPoint,
+        pathDirection = pathDirection,
+        missingPath = missingPath,
+        fallback = fallback,
+        customMappings = customMappings.map { PathMapping(source = it.source, target = it.target) },
+        customStartAlignments = customAnchors.associate { it.pathName to it.fraction },
+    ),
+    geometry = GeometryConfig(
+        segmentBudget = segmentBudget,
+        simplificationTolerance = simplificationTolerance,
+        viewportNormalization = viewportNormalization,
+    ),
+    paint = PaintConfig(colorSpace = colorSpace),
+    ordering = OrderingConfig(
+        paintOrder = toPaintOrder(),
+        timing = timing,
+        defaultFill = toDefaultFill(),
+    ),
     animation = null,
-    staggerDelay = staggerDelay,
-    staggerOrder = staggerOrder,
-    customMappings = customMappings.map { PathMapping(source = it.source, target = it.target) },
-    customDrawAnchors = customAnchors.associate { it.pathName to it.fraction },
-    defaultFillMode = fillMode,
-    defaultFillDirection = defaultFillDirection,
     debug = toDebugOptions(),
-    keepRenderOrder = keepRenderOrder,
-    directionTraversal = directionTraversal,
-    segmentBudget = segmentBudget,
-    simplificationTolerance = simplificationTolerance,
-    viewportNormalization = viewportNormalization,
 )
+
+/** Maps the legacy playground paint-order pickers onto the single [PaintOrder] home. */
+private fun ShowcaseState.toPaintOrder(): PaintOrder = when (drawOrder) {
+    DrawOrderStrategy.BY_NAME -> PaintOrder.ByName
+    DrawOrderStrategy.CUSTOM -> PaintOrder.Custom(customDrawOrderNames)
+    DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT, DrawOrderStrategy.BY_POSITION ->
+        PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT)
+    DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT -> PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT)
+    DrawOrderStrategy.BOTTOM_LEFT_TO_TOP_RIGHT -> PaintOrder.Spatial(SpatialAxis.BOTTOM_LEFT_TO_TOP_RIGHT)
+    DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT -> PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT)
+    DrawOrderStrategy.CLOCKWISE -> PaintOrder.Spatial(SpatialAxis.CLOCKWISE)
+    DrawOrderStrategy.COUNTER_CLOCKWISE -> PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE)
+    DrawOrderStrategy.LEFT_TO_RIGHT -> PaintOrder.Spatial(SpatialAxis.LEFT_TO_RIGHT)
+    DrawOrderStrategy.RIGHT_TO_LEFT -> PaintOrder.Spatial(SpatialAxis.RIGHT_TO_LEFT)
+    DrawOrderStrategy.TOP_TO_BOTTOM -> PaintOrder.Spatial(SpatialAxis.TOP_TO_BOTTOM)
+    DrawOrderStrategy.BOTTOM_TO_TOP -> PaintOrder.Spatial(SpatialAxis.BOTTOM_TO_TOP)
+    DrawOrderStrategy.AUTO, DrawOrderStrategy.BY_INDEX -> PaintOrder.DeclarationOrder
+}
+
+/** Maps the legacy fill-mode + direction pair onto a typed [FillReveal]. */
+private fun ShowcaseState.toDefaultFill(): FillReveal = when (fillMode) {
+    FillMode.FADE -> FillReveal.Fade
+    FillMode.RADIAL -> FillReveal.Radial
+    FillMode.PATH_TRAVERSAL -> FillReveal.PathTraversal
+    FillMode.SWEEP -> FillReveal.Sweep(
+        startAngle = DirectionMath.sweepStartAngle(defaultFillDirection),
+        clockwise = defaultFillDirection != DrawDirection.COUNTER_CLOCKWISE,
+    )
+    FillMode.LINEAR, FillMode.DIRECTIONAL ->
+        FillReveal.Linear(defaultFillDirection.toFillAxis())
+}
+
+private fun DrawDirection.toFillAxis(): FillAxis = when (this) {
+    DrawDirection.LEFT_TO_RIGHT -> FillAxis.LEFT_TO_RIGHT
+    DrawDirection.RIGHT_TO_LEFT -> FillAxis.RIGHT_TO_LEFT
+    DrawDirection.TOP_TO_BOTTOM -> FillAxis.TOP_TO_BOTTOM
+    DrawDirection.BOTTOM_TO_TOP -> FillAxis.BOTTOM_TO_TOP
+    DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT -> FillAxis.TOP_LEFT_TO_BOTTOM_RIGHT
+    DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT -> FillAxis.BOTTOM_LEFT_TO_TOP_RIGHT
+    DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT -> FillAxis.BOTTOM_RIGHT_TO_TOP_LEFT
+    else -> FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT
+}
 
 /** [MorphConfiguration.debug] value for the current state (null while overlays are off). */
 fun ShowcaseState.toDebugOptions(): MorphDebugOptions? {

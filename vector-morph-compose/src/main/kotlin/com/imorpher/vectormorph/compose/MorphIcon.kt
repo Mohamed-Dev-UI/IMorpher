@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MorphConfiguration
+import com.imorpher.vectormorph.core.model.config.AnimationConfig
 import com.imorpher.vectormorph.core.model.MotionPreference
 import kotlinx.coroutines.flow.first
 
@@ -48,7 +49,7 @@ fun MorphIcon(
     // java.lang.Deprecated: Kotlin's @Deprecated has no value-parameter target; the
     // message lives in the kdoc above (annotation-only, binary compatibility kept).
     @java.lang.Deprecated
-    animation: VectorAnimationSpec? = configuration.animation,
+    animation: VectorAnimationSpec? = configuration.animation?.timeline,
     contentDescription: String? = null,
     motionPreference: MotionPreference? = null,
     onSettled: ((Boolean) -> Unit)? = null,
@@ -57,7 +58,7 @@ fun MorphIcon(
     alignment: Alignment = Alignment.Center,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val effectiveConfiguration = configuration.copy(animation = animation)
+    val effectiveConfiguration = configuration.copy(animation = animation?.let { AnimationConfig(it) } ?: configuration.animation)
     val resolvedMotion = motionPreference ?: rememberMotionPreference()
     val progressState = rememberVectorAnimation(
         targetProgress = if (selected) 1f else 0f,
@@ -67,7 +68,7 @@ fun MorphIcon(
     val progress by progressState
     observeSettled(selected, progressState, onSettled)
     val renderConfiguration = if (resolvedMotion == MotionPreference.CROSSFADE_ONLY) {
-        effectiveConfiguration.copy(fallback = FallbackStrategy.CROSSFADE)
+        effectiveConfiguration.copy(pairing = effectiveConfiguration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
     } else effectiveConfiguration
     val plan = rememberPlan(from, to, renderConfiguration)
     VectorPlanCanvas(
@@ -118,7 +119,7 @@ fun MorphIcon(
     // java.lang.Deprecated: Kotlin's @Deprecated has no value-parameter target; the
     // message lives in the kdoc above (annotation-only, binary compatibility kept).
     @java.lang.Deprecated
-    animation: VectorAnimationSpec? = configuration.animation,
+    animation: VectorAnimationSpec? = configuration.animation?.timeline,
     contentDescription: String? = null,
     motionPreference: MotionPreference? = null,
     onSettled: ((Boolean) -> Unit)? = null,
@@ -127,7 +128,7 @@ fun MorphIcon(
     alignment: Alignment = Alignment.Center,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val effectiveConfiguration = configuration.copy(animation = animation)
+    val effectiveConfiguration = configuration.copy(animation = animation?.let { AnimationConfig(it) } ?: configuration.animation)
     val resolvedMotion = motionPreference ?: rememberMotionPreference()
     val progressState = rememberVectorAnimation(
         targetProgress = if (selected) 1f else 0f,
@@ -137,7 +138,7 @@ fun MorphIcon(
     val progress by progressState
     observeSettled(selected, progressState, onSettled)
     val renderConfiguration = if (resolvedMotion == MotionPreference.CROSSFADE_ONLY) {
-        effectiveConfiguration.copy(fallback = FallbackStrategy.CROSSFADE)
+        effectiveConfiguration.copy(pairing = effectiveConfiguration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
     } else effectiveConfiguration
     val plan = rememberPlan(from, to, renderConfiguration)
     VectorPlanCanvas(
@@ -189,7 +190,7 @@ fun MorphIcon(
     // java.lang.Deprecated: Kotlin's @Deprecated has no value-parameter target; the
     // message lives in the kdoc above (annotation-only, binary compatibility kept).
     @java.lang.Deprecated
-    animation: VectorAnimationSpec? = configuration.animation,
+    animation: VectorAnimationSpec? = configuration.animation?.timeline,
     contentDescription: String? = null,
     motionPreference: MotionPreference? = null,
     onSettled: ((Boolean) -> Unit)? = null,
@@ -198,7 +199,7 @@ fun MorphIcon(
     alignment: Alignment = Alignment.Center,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val effectiveConfiguration = configuration.copy(animation = animation)
+    val effectiveConfiguration = configuration.copy(animation = animation?.let { AnimationConfig(it) } ?: configuration.animation)
     val resolvedMotion = motionPreference ?: rememberMotionPreference()
     val progressState = rememberVectorAnimation(
         targetProgress = if (selected) 1f else 0f,
@@ -208,7 +209,7 @@ fun MorphIcon(
     val progress by progressState
     observeSettled(selected, progressState, onSettled)
     val renderConfiguration = if (resolvedMotion == MotionPreference.CROSSFADE_ONLY) {
-        effectiveConfiguration.copy(fallback = FallbackStrategy.CROSSFADE)
+        effectiveConfiguration.copy(pairing = effectiveConfiguration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
     } else effectiveConfiguration
     val plan = rememberPlan(from, to, renderConfiguration)
     VectorPlanCanvas(

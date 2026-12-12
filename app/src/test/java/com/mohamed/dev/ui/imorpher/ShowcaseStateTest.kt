@@ -35,6 +35,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -198,9 +199,12 @@ class ShowcaseStateTest {
             staggerDelay = 0.15f
         }
         val configuration = state.toConfiguration()
-        assertEquals(MissingPathBehavior.KEEP, configuration.missingPath)
-        assertEquals(TimingMode.BY_COMMAND, configuration.timing)
-        assertEquals(0.15f, configuration.staggerDelay)
+        assertEquals(MissingPathBehavior.KEEP, configuration.pairing.missingPath)
+        assertEquals(TimingMode.BY_COMMAND, configuration.ordering.timing)
+        assertNull(
+            "stagger lives inside the timeline; the config carries no shadowing delay",
+            configuration.animation?.timeline,
+        )
     }
 
     // ------------------------------------------------------------------ persistence
@@ -631,41 +635,48 @@ class ShowcaseStateTest {
         }
         val configuration = state.toConfiguration()
         val expected = com.imorpher.vectormorph.core.model.MorphConfiguration(
-            pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_GEOMETRY,
-            startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_SOURCE,
-            pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.CLOCKWISE,
-            drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.CLOCKWISE,
-            customDrawOrder = listOf("path[2]", "path[1]"),
-            missingPath = MissingPathBehavior.MORPH_FROM_NEAREST,
-            fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE,
-            timing = TimingMode.BY_COMMAND,
-            colorSpace = ColorInterpolationSpace.OKLAB,
-            strokeFill = com.imorpher.vectormorph.core.model.StrokeFillStrategy.MORPH,
+            pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(
+                pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_GEOMETRY,
+                startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_SOURCE,
+                pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.CLOCKWISE,
+                missingPath = MissingPathBehavior.MORPH_FROM_NEAREST,
+                fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE,
+                customMappings = listOf(com.imorpher.vectormorph.core.model.PathMapping("path[1]", "path[2]")),
+                customStartAlignments = mapOf("path[1]" to 0.25f),
+            ),
+            geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(
+                segmentBudget = 12,
+                simplificationTolerance = 0.4f,
+                viewportNormalization = com.imorpher.vectormorph.core.model.ViewportNormalization.FIT,
+            ),
+            paint = com.imorpher.vectormorph.core.model.config.PaintConfig(
+                colorSpace = ColorInterpolationSpace.OKLAB,
+            ),
+            ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(
+                paintOrder = com.imorpher.vectormorph.core.model.config.PaintOrder.Spatial(
+                    com.imorpher.vectormorph.core.model.config.SpatialAxis.CLOCKWISE,
+                ),
+                timing = TimingMode.BY_COMMAND,
+                defaultFill = com.imorpher.vectormorph.core.model.effect.FillReveal.Sweep(
+                    startAngle = com.imorpher.vectormorph.core.reveal.DirectionMath.sweepStartAngle(
+                        DrawDirection.LEFT_TO_RIGHT,
+                    ),
+                    clockwise = true,
+                ),
+            ),
             animation = null,
-            staggerDelay = 0.2f,
-            staggerOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT,
-            customMappings = listOf(com.imorpher.vectormorph.core.model.PathMapping("path[1]", "path[2]")),
-            customDrawAnchors = mapOf("path[1]" to 0.25f),
-            defaultFillMode = com.imorpher.vectormorph.core.model.FillMode.SWEEP,
-            defaultFillDirection = DrawDirection.LEFT_TO_RIGHT,
             debug = null,
-            keepRenderOrder = false,
-            directionTraversal = com.imorpher.vectormorph.core.model.DirectionTraversal.LEGACY,
-            segmentBudget = 12,
-            simplificationTolerance = 0.4f,
-            viewportNormalization = com.imorpher.vectormorph.core.model.ViewportNormalization.FIT,
         )
         assertEquals(expected, configuration)
     }
 
-    @Suppress("DEPRECATION")
     @Test
-    fun deprecatedLegacyMapStaysOutOfGeneratedConfiguration() {
+    fun alignmentMapStaysEmptyUnlessTheUserAddsAnchors() {
         val configuration = ShowcaseState().toConfiguration()
         assertEquals(
-            "the deprecated alignment map must not be set by the showcase",
+            "no custom start alignment is invented by the showcase defaults",
             emptyMap<String, Float>(),
-            configuration.customStartOffsets,
+            configuration.pairing.customStartAlignments,
         )
     }
 

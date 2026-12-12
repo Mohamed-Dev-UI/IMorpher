@@ -295,22 +295,22 @@ class TimelineEvaluatorParamsTest {
     }
 
     @Test
-    fun configurationStaggerOverridesTheAnimationStagger() {
+    fun timelineStaggerOwnsTheEvaluatorSchedule() {
         val vector = paths("a" to line(), "b" to line())
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
             allPaths { alpha(0f, 1f) }
-            stagger(delay = 0f, order = DrawOrderStrategy.BY_INDEX)
+            stagger(delay = 0.4f, order = DrawOrderStrategy.BY_INDEX)
         }
         val plan = MorphPlanner.plan(
             VectorCompiler.compile(vector), VectorCompiler.compile(vector),
-            MorphConfiguration(staggerDelay = 0.4f),
+            MorphConfiguration.Default,
         )
         val frame = EvaluatedFrame(plan)
-        // evaluator built with the configuration's stagger delay
+        // The timeline is the only stagger home; nothing at config level shadows it.
         TimelineEvaluator(
             animation, plan, ColorInterpolationSpace.SRGB,
-            staggerDelay = 0.4f, timingMode = TimingMode.UNIFORM,
+            staggerDelay = animation.staggerDelay, timingMode = TimingMode.UNIFORM,
         ).evaluate(0.2f, frame)
         assertTrue(frame.pathProps[0].props[PropKey.ALPHA.ordinal] > 0f)
         assertEquals(0f, frame.pathProps[1].props[PropKey.ALPHA.ordinal], 0f)

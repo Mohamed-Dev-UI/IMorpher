@@ -76,7 +76,7 @@ internal class RenderProbeHarness(
                     from = from,
                     to = to,
                     progress = progress,
-                    configuration = if (animation != null) configuration.copy(animation = animation) else configuration,
+                    configuration = if (animation != null) configuration.copy(animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation)) else configuration,
                     contentDescription = null,
                     width = framePx.dp,
                     height = framePx.dp,

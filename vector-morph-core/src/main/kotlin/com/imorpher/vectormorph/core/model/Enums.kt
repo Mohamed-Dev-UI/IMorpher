@@ -279,6 +279,14 @@ enum class DrawOrderStrategy {
     CLOCKWISE,
     /** Reverse polar angle around the viewport center. */
     COUNTER_CLOCKWISE,
+    /** Horizontal sweep from the left edge. */
+    LEFT_TO_RIGHT,
+    /** Horizontal sweep from the right edge. */
+    RIGHT_TO_LEFT,
+    /** Vertical sweep from the top edge. */
+    TOP_TO_BOTTOM,
+    /** Vertical sweep from the bottom edge. */
+    BOTTOM_TO_TOP,
     /** Geometry-based top-left to bottom-right order for stagger timing. */
     AUTO,
     /** Uses the explicit `customDrawOrder` list. */

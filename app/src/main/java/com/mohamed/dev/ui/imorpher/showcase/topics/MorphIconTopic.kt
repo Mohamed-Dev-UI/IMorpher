@@ -75,7 +75,11 @@ fun StateMorphShowcase() {
                         to = IconCatalog.icon(toName),
                         selected = selected,
                         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                        configuration = MorphConfiguration(pathMatching = PathMatchingStrategy.BY_NAME),
+                        configuration = EngineConfiguration(
+                            pairing = com.imorpher.vectormorph.core.model.config.PairingConfig(
+                                pathMatching = PathMatchingStrategy.BY_NAME,
+                            ),
+                        ),
                         contentDescription = if (selected) "Selected" else "Not selected",
                         width = 52.dp,
                         height = 52.dp,
@@ -143,7 +147,7 @@ fun TintTransitionShowcase() {
 @Composable
 fun StrokeFillShowcase() {
     var selected by remember { mutableStateOf(false) }
-    var strategy by remember { mutableStateOf(StrokeFillStrategy.MORPH) }
+    var strategy by remember { mutableStateOf(com.imorpher.vectormorph.core.model.StrokeFillStrategy.MORPH) }
     val (fromName, toName) = IconPairs.add
     ShowcaseCard {
         ShowcaseCardHeader(
@@ -158,7 +162,7 @@ fun StrokeFillShowcase() {
                         from = IconCatalog.icon(fromName),
                         to = IconCatalog.icon(toName),
                         selected = selected,
-                        configuration = EngineConfiguration(strokeFill = strategy),
+                        configuration = EngineConfiguration(),
                         contentDescription = "Stroke fill morph icon",
                         width = 52.dp,
                         height = 52.dp,
@@ -183,7 +187,7 @@ fun StrokeFillShowcase() {
             }
             Switch(checked = selected, onCheckedChange = { selected = it })
         }
-        ApiSignature("MorphIcon(from, to, selected, configuration(strokeFill = …))")
+        ApiSignature("MorphIcon(from, to, selected, configuration = MorphConfiguration(...))")
     }
 }
 
@@ -387,6 +391,3 @@ internal fun PlaygroundPreview(
         }
     }
 }
-
-private fun MorphConfiguration(pathMatching: PathMatchingStrategy): EngineConfiguration =
-    EngineConfiguration(pathMatching = pathMatching)

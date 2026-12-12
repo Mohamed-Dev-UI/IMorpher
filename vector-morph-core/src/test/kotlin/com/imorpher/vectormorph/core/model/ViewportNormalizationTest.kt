@@ -19,7 +19,7 @@ class ViewportNormalizationTest {
         val from = VectorCompiler.compile(squareVector("from", viewportWidth = 24f, viewportHeight = 24f))
         val to = VectorCompiler.compile(squareVector("to", viewportWidth = 48f, viewportHeight = 24f))
 
-        val plan = MorphPlanner.plan(from, to, MorphConfiguration(viewportNormalization = ViewportNormalization.FIT))
+        val plan = MorphPlanner.plan(from, to, MorphConfiguration(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(viewportNormalization = ViewportNormalization.FIT)))
         val bounds = plan.to.paths.single().bounds
 
         val width = bounds[2] - bounds[0]
@@ -48,10 +48,10 @@ class ViewportNormalizationTest {
         val to = VectorCompiler.compile(squareVector("to", viewportWidth = 48f, viewportHeight = 48f))
 
         val fitted = MorphPlanner.plan(
-            from, to, MorphConfiguration(viewportNormalization = ViewportNormalization.FIT),
+            from, to, MorphConfiguration(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(viewportNormalization = ViewportNormalization.FIT)),
         ).to.paths.single().bounds
         val stretched = MorphPlanner.plan(
-            from, to, MorphConfiguration(viewportNormalization = ViewportNormalization.STRETCH),
+            from, to, MorphConfiguration(geometry = com.imorpher.vectormorph.core.model.config.GeometryConfig(viewportNormalization = ViewportNormalization.STRETCH)),
         ).to.paths.single().bounds
 
         for (i in 0..3) assertEquals(stretched[i], fitted[i], 1e-4f)
