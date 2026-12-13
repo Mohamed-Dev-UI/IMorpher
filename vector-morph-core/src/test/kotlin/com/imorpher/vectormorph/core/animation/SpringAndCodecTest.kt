@@ -9,14 +9,12 @@ import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.gradients.linearGradientSpecAtAngle
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.plan.MorphPlanner
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -127,7 +125,15 @@ class SpringAndCodecTest {
             defaultEasing(LinearEasing)
             alpha(0.5f, 1f, interval = 0f..0.4f)
             scale(0.9f, 1f)
-            pathIndex(0) { drawProgress(0f, 1f, 0f..0.6f, mode = DrawMode.CENTER_OUT, start = PathStart.TOP) }
+            pathIndex(0) {
+                draw(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.CenterOut(),
+                        StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.TOP),
+                    ),
+                    from = 0f, to = 1f, interval = 0f..0.6f,
+                )
+            }
             group("body") { rotation(-15f, 15f) }
             gradient(
                 BrushSpec.Radial(listOf(Color.Red, Color.Blue), listOf(0f, 1f), 12f, 12f, 10f),
@@ -152,11 +158,11 @@ class SpringAndCodecTest {
         val to = gradientTrack.segments.first().to as BrushSpec.Sweep
         assertEquals(8f, to.centerX, 0f)
 
-        // draw config round trip
-        val draw = decoded.drawConfigFor("body", "body", 0, 0, PropKey.DRAW_PROGRESS)
-        assertNotNull(draw)
-        assertEquals(DrawMode.CENTER_OUT, draw!!.mode)
-        assertEquals(PathStart.TOP, draw.start)
+        // Reveals are code-defined: a decoded timeline carries no effects, but the scalar
+        // track structure survives.
+        val drawTrack = decoded.tracks.single { it.prop == PropKey.DRAW_PROGRESS }
+        assertEquals(AnimationTarget.PathIndex(0), drawTrack.target)
+        assertNull(drawTrack.segments.single().reveal)
 
         // stroke channel round trip
         val strokeTrack = decoded.brushTracks.first { it.channel == BrushChannel.STROKE }

@@ -4,16 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.vector.PathNode
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.TimingMode
 import com.imorpher.vectormorph.core.model.config.OrderingConfig
 import com.imorpher.vectormorph.core.model.config.PairingConfig
 import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -85,36 +83,25 @@ class PathTraversalApplicationTest {
     }
 
     /**
-     * The FillPass PATH_TRAVERSAL arm must resolve the custom start fraction: a timeline
-     * `draw(start = PathStart.CUSTOM)` steers the traversal choreography, so
-     * `customStartAlignments["stroke"] = 0.5` starts the fill's reveal arc at the half-length
-     * point instead of arc 0.
+     * The FillPass PATH_TRAVERSAL arm must resolve the effect's custom anchor:
+     * `StrokeAnchor.Custom(0.5)` steers the traversal choreography, starting the fill's
+     * reveal arc at the half-length point instead of arc 0.
      */
     @Test
-    fun pathTraversalFillHonorsCustomStartAlignments() {
+    fun pathTraversalFillHonorsStrokeEffectCustomAnchor() {
         val anchorHook = listOf(
             PathNode.MoveTo(21f, 2f), PathNode.LineTo(6f, 6f),
             PathNode.LineTo(2f, 20f), PathNode.LineTo(21f, 21f),
         )
         val from = harness.filled("from")
         val to = harness.filled("to", anchorHook, pathNames = listOf("stroke"))
-        val animation = VectorAnimationSpec {
-            defaultEasing(LinearEasing)
-            allPaths {
-                drawProgress(
-                    from = 0f, to = 1f, interval = 0f..1f,
-                    mode = DrawMode.FORWARD, start = PathStart.CUSTOM,
-                    direction = DrawDirection.AUTO,
-                )
-            }
-        }
+        val animation = anchoredDrawAnimation(StrokeReveal.StrokeAnchor.Custom(0.5f))
         val anchored = harness.renderMorph(
             from, to, 0.5f,
             configuration = MorphConfiguration(
                 pairing = PairingConfig(
                     fallback = FallbackStrategy.BEST_EFFORT,
                     missingPath = MissingPathBehavior.DRAW,
-                    customStartAlignments = mapOf("stroke" to 0.5f),
                 ),
                 ordering = OrderingConfig(defaultFill = FillReveal.PathTraversal),
             ),
@@ -129,12 +116,23 @@ class PathTraversalApplicationTest {
                 ),
                 ordering = OrderingConfig(defaultFill = FillReveal.PathTraversal),
             ),
-            animation = animation,
+            animation = anchoredDrawAnimation(StrokeReveal.StrokeAnchor.Start),
         )
         val delta = BitmapAsserts.meanAbsDifference(anchored, atZero)
         assertTrue(
-            "PATH_TRAVERSAL fill must honor the custom start fraction (stale would be exactly 0; delta=$delta)",
+            "PATH_TRAVERSAL fill must honor the stroke effect's custom anchor (stale would be exactly 0; delta=$delta)",
             delta > 0.01f,
         )
     }
+
+    private fun anchoredDrawAnimation(anchor: StrokeReveal.StrokeAnchor): VectorAnimationSpec =
+        VectorAnimationSpec {
+            defaultEasing(LinearEasing)
+            allPaths {
+                draw(
+                    StrokeReveal.AlongPath(StrokeReveal.StrokeTravel.Forward, anchor),
+                    from = 0f, to = 1f, interval = 0f..1f,
+                )
+            }
+        }
 }

@@ -19,13 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.compose.DrawIcon
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.effect.ClipAxis
+import com.imorpher.vectormorph.core.model.effect.ClipReveal
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.mohamed.dev.ui.imorpher.showcase.ApiSignature
 import com.mohamed.dev.ui.imorpher.showcase.ConfigurationPanel
 import com.mohamed.dev.ui.imorpher.showcase.CopySnippetButton
-import com.mohamed.dev.ui.imorpher.showcase.DrawConflictHint
 import com.mohamed.dev.ui.imorpher.showcase.LabeledSlider
 import com.mohamed.dev.ui.imorpher.showcase.PairSuggestions
 import com.mohamed.dev.ui.imorpher.showcase.SnippetGenerator
@@ -37,9 +38,11 @@ import com.mohamed.dev.ui.imorpher.showcase.ShowcaseDropdown
 import com.mohamed.dev.ui.imorpher.showcase.ShowcaseOptions
 import com.mohamed.dev.ui.imorpher.showcase.ShowcaseRow
 import com.mohamed.dev.ui.imorpher.showcase.ShowcaseState
+import com.mohamed.dev.ui.imorpher.showcase.StrokeTravelChoice
 import com.mohamed.dev.ui.imorpher.showcase.TintBuilders
 import com.mohamed.dev.ui.imorpher.showcase.TintMode
 import com.mohamed.dev.ui.imorpher.showcase.TopicHeader
+import com.mohamed.dev.ui.imorpher.showcase.label
 import com.mohamed.dev.ui.imorpher.showcase.resolveIcon
 import com.mohamed.dev.ui.imorpher.showcase.toAlignment
 import com.mohamed.dev.ui.imorpher.showcase.toAnimationSpec
@@ -56,10 +59,11 @@ fun PenRevealShowcase() {
         VectorAnimationSpec {
             allPaths {
                 strokeReveal(
-                    start = com.imorpher.vectormorph.core.model.PathStart.AUTO,
-                    direction = com.imorpher.vectormorph.core.model.DrawDirection.AUTO,
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
                     interval = 0f..1f,
-                    mode = com.imorpher.vectormorph.core.model.DrawMode.FORWARD,
                 )
             }
         }
@@ -94,7 +98,7 @@ fun PenRevealShowcase() {
                 Button(onClick = { replayKey++ }) { Text("Replay") }
             }
         }
-        ApiSignature("DrawIcon(vector, animation) + strokeReveal(start, direction, mode)")
+        ApiSignature("DrawIcon(vector, animation) + strokeReveal(StrokeReveal.AlongPath(...))")
     }
 }
 
@@ -104,7 +108,16 @@ fun FollowFillShowcase() {
     var replayKey by remember { mutableIntStateOf(0) }
     val animation = remember {
         VectorAnimationSpec {
-            reveal(mode = DrawMode.FORWARD, interval = 0f..0.95f, followWithFill = true)
+            allPaths {
+                strokeReveal(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
+                    interval = 0f..0.65f,
+                )
+            }
+            allPaths { fill(FillReveal.PathTraversal, interval = 0.35f..1f) }
         }
     }
     ShowcaseCard {
@@ -137,7 +150,7 @@ fun FollowFillShowcase() {
                 Button(onClick = { replayKey++ }) { Text("Replay") }
             }
         }
-        ApiSignature("DrawIcon(vector, animation) + reveal(followWithFill = true)")
+        ApiSignature("DrawIcon(vector, animation) + strokeReveal(...) + fill(FillReveal.PathTraversal)")
     }
 }
 
@@ -147,7 +160,7 @@ fun ClipRevealShowcase() {
     var replayKey by remember { mutableIntStateOf(0) }
     val animation = remember {
         VectorAnimationSpec {
-            clipReveal(from = 0f, to = 1f, direction = DrawDirection.LEFT_TO_RIGHT)
+            clipReveal(ClipReveal(ClipAxis.LEFT_TO_RIGHT), from = 0f, to = 1f)
         }
     }
     ShowcaseCard {
@@ -180,7 +193,7 @@ fun ClipRevealShowcase() {
                 Button(onClick = { replayKey++ }) { Text("Replay") }
             }
         }
-        ApiSignature("DrawIcon(vector, animation) + clipReveal(from, to, direction)")
+        ApiSignature("DrawIcon(vector, animation) + clipReveal(ClipReveal(ClipAxis.LEFT_TO_RIGHT))")
     }
 }
 
@@ -189,17 +202,12 @@ fun ClipRevealShowcase() {
 fun DrawIconPlayground(state: ShowcaseState) {
     var replayKey by remember { mutableIntStateOf(0) }
     val animation = remember(
-        state.drawMode, state.drawDirection, state.pathStart, state.timing, state.staggerDelay,
+        state.strokeTravelChoice, state.strokeAnchor, state.timing, state.staggerDelay,
         state.staggerOrder, state.strokeWidth,
     ) {
         VectorAnimationSpec {
             allPaths {
-                strokeReveal(
-                    start = state.pathStart,
-                    direction = state.drawDirection,
-                    interval = 0f..1f,
-                    mode = state.drawMode,
-                )
+                draw(state.strokeReveal(), interval = 0f..1f)
                 // Constant stroke-width track: the only supported way to override the
                 // vector's authored width from the DSL.
                 strokeWidth(from = state.strokeWidth, to = state.strokeWidth)
@@ -211,7 +219,7 @@ fun DrawIconPlayground(state: ShowcaseState) {
         ShowcaseCardHeader(
             number = "GP",
             title = "DrawIcon playground",
-            description = "Every draw parameter, live: icon, anchor, direction, mode, duration, and tint.",
+            description = "Every draw parameter, live: icon, travel, anchor, duration, and tint.",
         )
         ShowcaseRow(
             preview = {
@@ -236,13 +244,21 @@ fun DrawIconPlayground(state: ShowcaseState) {
             // forwards its animationSpec to the auto-playing entry point).
             ConfigurationPanel(state, pathNames = PairSuggestions.pathNamesFor(state.fromIconName, state.fromIconName))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ShowcaseDropdown("Mode", ShowcaseOptions.drawModes, state.drawMode) { state.drawMode = it }
-                ShowcaseDropdown("Start", ShowcaseOptions.pathStarts, state.pathStart) { state.pathStart = it }
+                ShowcaseDropdown(
+                    "Travel",
+                    ShowcaseOptions.strokeTravelChoices,
+                    state.strokeTravelChoice,
+                    optionLabel = { it.label },
+                ) { state.strokeTravelChoice = it }
+                if (state.strokeTravelChoice != StrokeTravelChoice.OUTSIDE_IN) {
+                    ShowcaseDropdown(
+                        "Anchor",
+                        ShowcaseOptions.strokeAnchors,
+                        state.strokeAnchor,
+                        optionLabel = { it.label() },
+                    ) { state.strokeAnchor = it }
+                }
             }
-            ShowcaseDropdown("Direction", ShowcaseOptions.drawDirections, state.drawDirection) { state.drawDirection = it }
-            // Conflicts between the Mode/Start/Direction pickers above resolve into the
-            // state's warnings and surface here while they disagree.
-            DrawConflictHint(state)
             LabeledSlider("Stroke width", state.strokeWidth, 0.5f..3f, "f") { state.strokeWidth = it }
             CopySnippetButton(SnippetGenerator.generate(state, SnippetGenerator.Target.DRAW_ICON))
         }

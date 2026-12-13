@@ -7,9 +7,11 @@ import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
@@ -181,45 +183,32 @@ class VectorAnimationBuilderTest {
         assertEquals(0.3f, segments[1].start, 0f)
     }
 
-    // ------------------------------------------------------------------ reveal helper
+    // ------------------------------------------------------------------ reveal effects
 
     @Test
-    fun revealCouplesAFillSweepBehindTheStroke() {
+    fun drawAddsOnlyTheStrokeTrackCarryingItsEffect() {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
-            reveal(mode = com.imorpher.vectormorph.core.model.DrawMode.FORWARD, interval = 0f..1f)
+            draw(StrokeReveal.OutsideIn, interval = 0f..1f)
         }
         val drawTrack = animation.tracks.single { it.prop == PropKey.DRAW_PROGRESS }
-        val fillTrack = animation.tracks.single { it.prop == PropKey.FILL_PROGRESS }
         assertEquals(AnimationTarget.AllPaths, drawTrack.target)
-        assertEquals(AnimationTarget.AllPaths, fillTrack.target)
-
-        // the reveal helper adds a 0→1 fill ramp whose interval starts past the stroke
-        // start (0.65 of the way in): the fill trails the pen.
-        val fillSegments = fillTrack.segments.sortedBy { it.start }
-        assertTrue(fillSegments.isNotEmpty())
-        assertEquals(1f, fillSegments.last().to, 0f)
-        assertTrue(
-            "fill must trail the stroke start (${fillSegments.last().start})",
-            fillSegments.last().start >= 0.65f - 0.01f,
-        )
-
-        // reveal configs survive compilation: the fill mode rides the FILL_PROGRESS track
-        val draw = animation.strokeRevealFor("body", "body", 0, 0)
-        assertNotNull(draw)
-        val fillReveal = animation.fillRevealFor("body", "body", 0, 0)
-        assertNotNull(fillReveal)
-        assertEquals(FillMode.DIRECTIONAL, fillReveal!!.fillMode)
+        assertEquals(StrokeReveal.OutsideIn, drawTrack.segments.single().reveal)
+        assertNull(animation.tracks.singleOrNull { it.prop == PropKey.FILL_PROGRESS })
     }
 
     @Test
-    fun revealWithoutFillCouplingOnlyAddsTheStrokeTrack() {
+    fun fillEffectLandsOnTheFillTrack() {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
-            reveal(followWithFill = false)
+            fill(FillReveal.Linear(FillAxis.TOP_TO_BOTTOM), interval = 0.4f..1f)
         }
-        assertTrue(animation.tracks.singleOrNull { it.prop == PropKey.DRAW_PROGRESS } != null)
-        assertNull(animation.tracks.singleOrNull { it.prop == PropKey.FILL_PROGRESS })
+        val fillTrack = animation.tracks.single { it.prop == PropKey.FILL_PROGRESS }
+        assertEquals(AnimationTarget.AllPaths, fillTrack.target)
+        assertEquals(
+            FillReveal.Linear(FillAxis.TOP_TO_BOTTOM),
+            fillTrack.segments.single().reveal,
+        )
     }
 
     @Test

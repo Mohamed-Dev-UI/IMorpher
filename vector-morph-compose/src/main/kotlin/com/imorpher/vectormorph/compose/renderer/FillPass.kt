@@ -438,8 +438,11 @@ internal class FillPass(
                 // DRAW_PROGRESS property) even while painting a fill: fill traversal is
                 // choreography-steered by the stroke's mode/start/direction.
                 val strokeDraw = props.strokeReveal
-                val drawMode = strokeDraw?.mode ?: DrawMode.FORWARD
-                val drawDirection = strokeDraw?.direction ?: direction
+                val drawMode = strokeDraw.strokeMode
+                val drawDirection = strokeDraw.strokeDirection.let {
+                    if (it == DrawDirection.AUTO) direction else it
+                }
+                val resolvedCustomStart = strokeDraw.customAnchorFraction ?: customStart
                 val width = max(w, h) * 1.2f + strokeWidth
                 fun paintTraversal(revealed: Path) {
                     if (revealed.isEmpty) return
@@ -476,9 +479,9 @@ internal class FillPass(
                                     strokes.buildRevealedStrokePath(
                                         contourFillPath(contour, t.pathFillType),
                                         local, drawMode,
-                                        strokeDraw?.start ?: PathStart.AUTO,
+                                        strokeDraw.strokeStart,
                                         drawDirection, null,
-                                        customStartFraction = customStart,
+                                        customStartFraction = resolvedCustomStart,
                                         closed = contour.closed,
                                         honorDirection = honorDirection,
                                         warnings = warnings,
@@ -492,10 +495,10 @@ internal class FillPass(
                             paintTraversal(
                                 strokes.buildRevealedStrokePath(
                                     path, prog, drawMode,
-                                    strokeDraw?.start ?: PathStart.AUTO,
+                                    strokeDraw.strokeStart,
                                     drawDirection,
                                     null,
-                                    customStartFraction = customStart,
+                                    customStartFraction = resolvedCustomStart,
                                     timingMode = timing,
                                     totalPathLength = t.totalLength,
                                     staticArc = staticArc,

@@ -2,6 +2,7 @@ package com.mohamed.dev.ui.imorpher.showcase
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.json.JSONObject
 import kotlin.enums.EnumEntries
 
@@ -60,11 +61,9 @@ object ShowcaseStatePersistence {
         put("fallback", state.fallback.name)
         put("timing", state.timing.name)
         put("colorSpace", state.colorSpace.name)
-        put("keepRenderOrder", state.keepRenderOrder)
-        put("drawMode", state.drawMode.name)
-        put("drawDirection", state.drawDirection.name)
-        put("pathStart", state.pathStart.name)
-        put("fillMode", state.fillMode.name)
+        put("strokeTravelChoice", state.strokeTravelChoice.name)
+        put("strokeAnchor", strokeAnchorKey(state.strokeAnchor))
+        put("fillReveal", state.fillReveal.label())
         put("staggerDelay", state.staggerDelay.toDouble())
         put("staggerOrder", state.staggerOrder.name)
         put("startScale", state.startScale.toDouble())
@@ -76,10 +75,7 @@ object ShowcaseStatePersistence {
         put("colorEnabled", state.colorEnabled)
         put("startPoint", state.startPoint.name)
         put("pathDirection", state.pathDirection.name)
-        put("directionTraversal", state.directionTraversal.name)
         put("drawOrder", state.drawOrder.name)
-        put("strokeFill", state.strokeFill.name)
-        put("defaultFillDirection", state.defaultFillDirection.name)
         put("viewportNormalization", state.viewportNormalization.name)
         put("segmentBudget", state.segmentBudget ?: -1)
         put("simplificationTolerance", state.simplificationTolerance.toDouble())
@@ -136,11 +132,15 @@ object ShowcaseStatePersistence {
             fallback = parseEnum(json.optString("fallback", fallback.name), fallback, FallbackEntries)
             timing = parseEnum(json.optString("timing", timing.name), timing, TimingEntries)
             colorSpace = parseEnum(json.optString("colorSpace", colorSpace.name), colorSpace, ColorSpaceEntries)
-            keepRenderOrder = json.optBoolean("keepRenderOrder", keepRenderOrder)
-            drawMode = parseEnum(json.optString("drawMode", drawMode.name), drawMode, DrawModeEntries)
-            drawDirection = parseEnum(json.optString("drawDirection", drawDirection.name), drawDirection, DrawDirectionEntries)
-            pathStart = parseEnum(json.optString("pathStart", pathStart.name), pathStart, PathStartEntries)
-            fillMode = parseEnum(json.optString("fillMode", fillMode.name), fillMode, FillModeEntries)
+            strokeTravelChoice = parseEnum(
+                json.optString("strokeTravelChoice", strokeTravelChoice.name),
+                strokeTravelChoice,
+                StrokeTravelChoice.entries,
+            )
+            strokeAnchor = parseStrokeAnchor(json.optString("strokeAnchor", strokeAnchorKey(strokeAnchor)), strokeAnchor)
+            fillReveal = ShowcaseOptions.fillReveals.firstOrNull {
+                it.label() == json.optString("fillReveal", fillReveal.label())
+            } ?: fillReveal
             staggerDelay = parseNumber(json, "staggerDelay", staggerDelay)
             staggerOrder = parseEnum(json.optString("staggerOrder", staggerOrder.name), staggerOrder, DrawOrderEntries)
             startScale = parseNumber(json, "startScale", startScale)
@@ -152,12 +152,7 @@ object ShowcaseStatePersistence {
             colorEnabled = json.optBoolean("colorEnabled", colorEnabled)
             startPoint = parseEnum(json.optString("startPoint", startPoint.name), startPoint, StartPointEntries)
             pathDirection = parseEnum(json.optString("pathDirection", pathDirection.name), pathDirection, PathDirectionEntries)
-            directionTraversal = parseEnum(json.optString("directionTraversal", directionTraversal.name), directionTraversal, DirectionTraversalEntries)
             drawOrder = parseEnum(json.optString("drawOrder", drawOrder.name), drawOrder, DrawOrderEntries)
-            strokeFill = parseEnum(json.optString("strokeFill", strokeFill.name), strokeFill, StrokeFillEntries)
-            defaultFillDirection = parseEnum(
-                json.optString("defaultFillDirection", defaultFillDirection.name),
-                defaultFillDirection, DrawDirectionEntries)
             viewportNormalization = parseEnum(
                 json.optString("viewportNormalization", viewportNormalization.name),
                 viewportNormalization, ViewportNormalizationEntries)
@@ -257,6 +252,20 @@ object ShowcaseStatePersistence {
         return parsed.filter { it.isNotBlank() }
     }
 
+    /** Stable persistence key for a typed stroke anchor. */
+    private fun strokeAnchorKey(anchor: StrokeReveal.StrokeAnchor): String = when (anchor) {
+        StrokeReveal.StrokeAnchor.Start -> "Start"
+        StrokeReveal.StrokeAnchor.End -> "End"
+        StrokeReveal.StrokeAnchor.Center -> "Center"
+        is StrokeReveal.StrokeAnchor.Corner -> "Corner.${anchor.corner.name}"
+        is StrokeReveal.StrokeAnchor.Edge -> "Edge.${anchor.edge.name}"
+        is StrokeReveal.StrokeAnchor.Custom -> "Custom.${anchor.arcFraction}"
+    }
+
+    /** Only the anchors the playground offers are restorable; unknown keys keep [fallback]. */
+    private fun parseStrokeAnchor(raw: String, fallback: StrokeReveal.StrokeAnchor): StrokeReveal.StrokeAnchor =
+        ShowcaseOptions.strokeAnchors.firstOrNull { strokeAnchorKey(it) == raw } ?: fallback
+
     // Enum entry lists referenced above (kept as vals so parseEnum stays allocation-free).
     private val MotionPreferenceEntries = com.imorpher.vectormorph.core.model.MotionPreference.entries
     private val PathMatchingEntries = com.imorpher.vectormorph.core.model.PathMatchingStrategy.entries
@@ -264,15 +273,9 @@ object ShowcaseStatePersistence {
     private val FallbackEntries = com.imorpher.vectormorph.core.model.FallbackStrategy.entries
     private val TimingEntries = com.imorpher.vectormorph.core.model.TimingMode.entries
     private val ColorSpaceEntries = com.imorpher.vectormorph.core.model.ColorInterpolationSpace.entries
-    private val DrawModeEntries = com.imorpher.vectormorph.core.model.DrawMode.entries
-    private val DrawDirectionEntries = com.imorpher.vectormorph.core.model.DrawDirection.entries
-    private val PathStartEntries = com.imorpher.vectormorph.core.model.PathStart.entries
-    private val FillModeEntries = com.imorpher.vectormorph.core.model.FillMode.entries
     private val DrawOrderEntries = com.imorpher.vectormorph.core.model.DrawOrderStrategy.entries
     private val StartPointEntries = com.imorpher.vectormorph.core.model.StartPointStrategy.entries
     private val PathDirectionEntries = com.imorpher.vectormorph.core.model.PathDirectionStrategy.entries
-    private val DirectionTraversalEntries = com.imorpher.vectormorph.core.model.DirectionTraversal.entries
-    private val StrokeFillEntries = com.imorpher.vectormorph.core.model.StrokeFillStrategy.entries
     private val ViewportNormalizationEntries = com.imorpher.vectormorph.core.model.ViewportNormalization.entries
     private val AlignmentEntries = AlignmentKind.entries
     private val SpecKindEntries = AnimationSpecKind.entries

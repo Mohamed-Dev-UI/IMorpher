@@ -11,8 +11,8 @@ import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -186,7 +186,7 @@ class TimelineEvaluatorParamsTest {
     }
 
     @Test
-    fun drawConfigForDisambiguatesRepeatedNamesByOccurrence() {
+    fun revealsForDisambiguatesRepeatedNamesByOccurrence() {
         val builder = ImageVector.Builder("v", 24.dp, 24.dp, 24f, 24f)
         builder.addPath(pathData = line(), fill = SolidColor(Color.Black), name = "dup")
         builder.addPath(pathData = line(), fill = SolidColor(Color.Black), name = "dup")
@@ -196,10 +196,12 @@ class TimelineEvaluatorParamsTest {
         // occurrence 0 matches the plain name; occurrence 1 compiles to "dup[1]"
         val occurrence1 = VectorAnimation {
             defaultEasing(LinearEasing)
-            path("dup", occurrence = 1) { drawProgress(interval = 0f..1f) }
+            path("dup", occurrence = 1) {
+                draw(StrokeReveal.OutsideIn, interval = 0f..1f)
+            }
         }
-        assertNotNull(occurrence1.drawConfigFor("dup[1]", "dup[1]", 1, 1, PropKey.DRAW_PROGRESS))
-        assertNull(occurrence1.drawConfigFor("dup", "dup", 0, 0, PropKey.DRAW_PROGRESS))
+        assertTrue(occurrence1.revealsFor("dup[1]", "dup[1]", 1, 1, PropKey.DRAW_PROGRESS).isNotEmpty())
+        assertTrue(occurrence1.revealsFor("dup", "dup", 0, 0, PropKey.DRAW_PROGRESS).isEmpty())
     }
 
     @Test
@@ -317,15 +319,21 @@ class TimelineEvaluatorParamsTest {
     }
 
     @Test
-    fun customStartOffsetReachesDrawConfigCustomPathStart() {
+    fun customAnchorReachesTheTypedStrokeSlot() {
+        val effect = StrokeReveal.AlongPath(
+            StrokeReveal.StrokeTravel.Forward,
+            StrokeReveal.StrokeAnchor.Custom(0.25f),
+        )
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
             allPaths {
-                drawProgress(from = 0f, to = 1f, interval = 0f..1f, start = PathStart.CUSTOM)
+                draw(effect, interval = 0f..1f)
             }
         }
-        val config = animation.drawConfigFor("body", "body", 0, 0)!!
-        assertEquals(PathStart.CUSTOM, config.start)
+        assertEquals(
+            effect,
+            animation.revealsFor("body", "body", 0, 0, PropKey.DRAW_PROGRESS).single(),
+        )
     }
 
     @Test

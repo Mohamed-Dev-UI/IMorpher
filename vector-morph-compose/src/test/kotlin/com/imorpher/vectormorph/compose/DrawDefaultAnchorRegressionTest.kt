@@ -4,8 +4,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.vector.PathNode
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.PathStart
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -114,10 +113,10 @@ class DrawDefaultAnchorRegressionTest {
     }
 
     /**
-     * Re-derived DSL-default parity probe: the flipped `drawProgress()`/`strokeReveal()`
-     * defaults must keep the old default's *visual* (direction-derived top-left anchoring —
-     * now spelled AUTO), which is equal to explicitly passing the AUTO sentinel and distinct
-     * from the old explicit START default under rule 3.
+     * Re-derived DSL-default parity probe: a reveal-less `drawProgress()` keeps the renderer's
+     * default pen (forward from the direction-derived top-left anchor), which is what an
+     * explicit `StrokeAnchor.Corner(TOP_LEFT)` effect compiles to, and is distinct from an
+     * explicit literal `StrokeAnchor.Start` anchor.
      */
     @Test
     fun dslDefaultStaysDirectionAnchoredAfterRule3() {
@@ -128,10 +127,16 @@ class DrawDefaultAnchorRegressionTest {
                 drawProgress(from = 0f, to = 1f, interval = 0f..1f)
             }
         }
-        val aliased = VectorAnimationSpec {
+        val typedDefault = VectorAnimationSpec {
             defaultEasing(LinearEasing)
             allPaths {
-                strokeReveal(interval = 0f..1f)
+                draw(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_LEFT),
+                    ),
+                    interval = 0f..1f,
+                )
             }
         }
         val legacyStartDefault = startStartAnimation()
@@ -142,8 +147,8 @@ class DrawDefaultAnchorRegressionTest {
                 harness.renderMorph(from, to, t, animation = explicitAuto).sameAs(defaultedFrame),
             )
             assertTrue(
-                "defaulted strokeReveal alias must match the explicit AUTO sentinel at t=$t",
-                harness.renderMorph(from, to, t, animation = aliased).sameAs(defaultedFrame),
+                "typed top-left effect must match the default pen at t=$t",
+                harness.renderMorph(from, to, t, animation = typedDefault).sameAs(defaultedFrame),
             )
             assertFalse(
                 "rule 3: DSL default must no longer equal the old explicit START default at t=$t",
@@ -161,17 +166,20 @@ class DrawDefaultAnchorRegressionTest {
         }
     }
 
-    private fun startAutoAnimation(): VectorAnimationSpec = drawAnimation(PathStart.AUTO, DrawDirection.AUTO)
+    private fun startAutoAnimation(): VectorAnimationSpec = drawAnimation(
+        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_LEFT),
+    )
 
-    private fun startStartAnimation(): VectorAnimationSpec = drawAnimation(PathStart.START, DrawDirection.AUTO)
+    private fun startStartAnimation(): VectorAnimationSpec =
+        drawAnimation(StrokeReveal.StrokeAnchor.Start)
 
-    private fun drawAnimation(start: PathStart, direction: DrawDirection): VectorAnimationSpec =
+    private fun drawAnimation(anchor: StrokeReveal.StrokeAnchor): VectorAnimationSpec =
         VectorAnimationSpec {
             defaultEasing(LinearEasing)
             allPaths {
-                drawProgress(
-                    from = 0f, to = 1f, interval = 0f..1f,
-                    start = start, direction = direction,
+                draw(
+                    StrokeReveal.AlongPath(StrokeReveal.StrokeTravel.Forward, anchor),
+                    interval = 0f..1f,
                 )
             }
         }

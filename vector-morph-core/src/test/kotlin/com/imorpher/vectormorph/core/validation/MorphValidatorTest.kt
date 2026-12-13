@@ -8,22 +8,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.core.animation.VectorAnimation
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.FallbackStrategy
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PathMapping
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.StartPointStrategy
 import com.imorpher.vectormorph.core.model.config.AnimationConfig
 import com.imorpher.vectormorph.core.model.config.GeometryConfig
 import com.imorpher.vectormorph.core.model.config.OrderingConfig
 import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.config.PairingConfig
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.IssueSeverity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -132,19 +129,16 @@ class MorphValidatorTest {
         category: String,
     ): Boolean = issues.any { it.severity == severity && it.category == category }
 
-    /** One whole-vector stroke reveal anchored at [start]. */
-    private fun strokeStart(start: PathStart): VectorAnimation = VectorAnimation {
+    /** One whole-vector typed stroke reveal at a custom anchor fraction. */
+    private fun strokeEffect(): VectorAnimation = VectorAnimation {
         defaultEasing(LinearEasing)
         allPaths {
-            drawProgress(from = 0f, to = 1f, start = start)
-        }
-    }
-
-    /** One whole-vector fill reveal with [mode]/[direction]. */
-    private fun fillLine(mode: FillMode, direction: DrawDirection? = null): VectorAnimation = VectorAnimation {
-        defaultEasing(LinearEasing)
-        allPaths {
-            fill(mode = mode, direction = direction)
+            draw(
+                StrokeReveal.AlongPath(
+                    StrokeReveal.StrokeTravel.Forward,
+                    StrokeReveal.StrokeAnchor.Custom(0.5f),
+                ),
+            )
         }
     }
 
@@ -168,7 +162,7 @@ class MorphValidatorTest {
         val drawOnly = MorphValidator.validateConfiguration(
             MorphConfiguration(
                 pairing = PairingConfig(customStartAlignments = mapOf("a" to 0.5f)),
-                animation = AnimationConfig(strokeStart(PathStart.CUSTOM)),
+                animation = AnimationConfig(strokeEffect()),
             ),
         )
         assertTrue(drawOnly.any { it.category == "custom-start-alignments-unused" })
@@ -225,21 +219,7 @@ class MorphValidatorTest {
     }
 
     @Test
-    fun customRevealAndMissingPathModesRequireAnAnimationCallback() {
-        val missingStrokeCallback = MorphValidator.validateConfiguration(
-            MorphConfiguration(animation = AnimationConfig(VectorAnimation {
-                allPaths { drawProgress(mode = DrawMode.CUSTOM) }
-            })),
-        )
-        assertTrue("CUSTOM stroke reveal needs a callback: $missingStrokeCallback",
-            flagged(missingStrokeCallback, IssueSeverity.WARNING, "custom-callback-missing"))
-
-        val missingFillCallback = MorphValidator.validateConfiguration(
-            MorphConfiguration(animation = AnimationConfig(fillLine(FillMode.DIRECTIONAL, DrawDirection.CUSTOM))),
-        )
-        assertTrue("CUSTOM fill direction needs a callback: $missingFillCallback",
-            flagged(missingFillCallback, IssueSeverity.WARNING, "custom-callback-missing"))
-
+    fun customMissingPathModeRequiresAnAnimationCallback() {
         val missingPathCallback = MorphValidator.validateConfiguration(
             MorphConfiguration(pairing = PairingConfig(missingPath = MissingPathBehavior.CUSTOM)),
         )
@@ -249,7 +229,6 @@ class MorphValidatorTest {
         val configuredCallback = MorphValidator.validateConfiguration(
             MorphConfiguration(animation = AnimationConfig(VectorAnimation {
                 customAnimation { null }
-                allPaths { drawProgress(mode = DrawMode.CUSTOM) }
             })),
         )
         assertTrue("a callback is present, even though its output is runtime-dependent: $configuredCallback",

@@ -3,8 +3,7 @@ package com.imorpher.vectormorph.compose
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.LinearEasing
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationDsl
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -50,9 +49,12 @@ class InlineDslOneShotProbeTest {
     private fun build() = VectorAnimationDsl {
         defaultEasing(LinearEasing)
         allPaths {
-            drawProgress(
+            draw(
+                StrokeReveal.AlongPath(
+                    StrokeReveal.StrokeTravel.Forward,
+                    StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.LEFT),
+                ),
                 from = 0f, to = 1f, interval = 0f..1f,
-                mode = DrawMode.FORWARD, direction = DrawDirection.LEFT_TO_RIGHT,
             )
         }
     }

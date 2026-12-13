@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.compose.VectorAnimationDefinition
 import com.imorpher.vectormorph.compose.VectorAnimator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.mohamed.dev.ui.imorpher.icons.AdditemSolid
 import com.mohamed.dev.ui.imorpher.icons.ArrowUp1
 import com.mohamed.dev.ui.imorpher.icons.IMorpherIcons
@@ -40,7 +41,13 @@ class StrokeRevealRegressionTest {
         val view = ComposeView(activity)
         val animation = VectorAnimationSpec {
             allPaths {
-                strokeReveal(interval = 0f..1f)
+                strokeReveal(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
+                    interval = 0f..1f,
+                )
                 if (colorTrack) {
                     color(from = Color(0xFF536DFE), to = Color(0xFF00BCD4))
                 }
@@ -151,7 +158,15 @@ class StrokeRevealRegressionTest {
         activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val view = ComposeView(activity)
         val animation = VectorAnimationSpec {
-            allPaths { strokeReveal(interval = 0f..1f) }
+            allPaths {
+                strokeReveal(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
+                    interval = 0f..1f,
+                )
+            }
         }
         view.setContent {
             Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {

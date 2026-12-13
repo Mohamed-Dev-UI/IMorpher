@@ -27,7 +27,7 @@ import java.io.EOFException
  */
 object VectorAnimationCodec {
     private const val MAGIC = 0x564D414E // VMAN
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val MIN_SUPPORTED_VERSION = 1
     private const val EASING_SAMPLES = 257
     private const val MAX_ITEMS = 100_000
@@ -55,39 +55,8 @@ object VectorAnimationCodec {
                     out.writeFloat(segment.start); out.writeFloat(segment.end)
                     out.writeFloat(segment.from); out.writeFloat(segment.to)
                     writeEasing(out, segment.easing)
-                    out.writeBoolean(segment.reveal != null)
-                    segment.reveal?.let { reveal ->
-                        // Version 2: only the fields the property actually consumes are written.
-                        when (track.prop) {
-                            PropKey.DRAW_PROGRESS -> {
-                                val draw = reveal as? DrawConfig
-                                    ?: throw IllegalStateException(
-                                        "DRAW_PROGRESS segment carries ${reveal::class.simpleName}",
-                                    )
-                                out.writeUTF(draw.mode.name)
-                                out.writeUTF(draw.start.name)
-                                out.writeUTF(draw.direction.name)
-                            }
-                            PropKey.FILL_PROGRESS -> {
-                                val fill = reveal as? FillRevealConfig
-                                    ?: throw IllegalStateException(
-                                        "FILL_PROGRESS segment carries ${reveal::class.simpleName}",
-                                    )
-                                writeNullableEnum(out, fill.fillMode?.name)
-                                writeNullableEnum(out, fill.fillDirection?.name)
-                            }
-                            PropKey.CLIP_PROGRESS -> {
-                                val clip = reveal as? ClipRevealConfig
-                                    ?: throw IllegalStateException(
-                                        "CLIP_PROGRESS segment carries ${reveal::class.simpleName}",
-                                    )
-                                out.writeUTF(clip.direction.name)
-                            }
-                            else -> throw IllegalStateException(
-                                "Reveal record on non-reveal property ${track.prop.name}",
-                            )
-                        }
-                    }
+                    // Version 3: effects are code-defined; reveal records are never written.
+                    out.writeBoolean(false)
                 }
             }
             out.writeInt(animation.brushTracks.size)
@@ -140,10 +109,12 @@ object VectorAnimationCodec {
                     val start = input.readFloat(); val end = input.readFloat()
                     val from = input.readFloat(); val to = input.readFloat()
                     val easing = readEasing(input)
-                    val reveal = if (input.readBoolean()) {
-                        if (version == 1) readVersionOneReveal(input, prop) else readTypedReveal(input, prop)
-                    } else null
-                    segments.add(VectorAnimation.Segment(start, end, from, to, easing, reveal))
+                    if (input.readBoolean()) {
+                        // Legacy reveal record: validate and consume, but decoded timelines
+                        // start with no effects (effects are code, not data).
+                        if (version == 1) discardVersionOneReveal(input) else discardVersionTwoReveal(input, prop)
+                    }
+                    segments.add(VectorAnimation.Segment(start, end, from, to, easing, reveal = null))
                 }
                 tracks.add(VectorAnimation.Track(target, prop, segments))
             }
@@ -169,39 +140,31 @@ object VectorAnimationCodec {
 
     /**
      * Version-1 reveal record: mode/start/direction string slots followed by the nullable fill
-     * pair, regardless of the record's property. Every slot is enum-validated (parity with the
-     * pre-cleanup decoder, which enum-checked all five) and then mapped onto the property's typed
-     * variant; placeholder or mismatched slots are read, validated, and dropped.
+     * pair, regardless of the record's property. Every slot is enum-validated, then dropped.
      */
-    private fun readVersionOneReveal(input: DataInputStream, prop: PropKey): VectorAnimation.Reveal {
-        val mode = enumValue<com.imorpher.vectormorph.core.model.DrawMode>(input.readUTF())
-        val anchor = enumValue<com.imorpher.vectormorph.core.model.PathStart>(input.readUTF())
-        val direction = enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(input.readUTF())
-        val fillMode = readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.FillMode>(it) }
-        val fillDirection = readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(it) }
-        return when (prop) {
-            PropKey.DRAW_PROGRESS -> VectorAnimation.DrawConfig(mode, anchor, direction)
-            PropKey.FILL_PROGRESS -> VectorAnimation.FillRevealConfig(fillMode, fillDirection)
-            PropKey.CLIP_PROGRESS -> VectorAnimation.ClipRevealConfig(direction)
-            else -> throw IllegalStateException("Reveal record on non-reveal property ${prop.name}")
-        }
+    private fun discardVersionOneReveal(input: DataInputStream) {
+        enumValue<com.imorpher.vectormorph.core.model.DrawMode>(input.readUTF())
+        enumValue<com.imorpher.vectormorph.core.model.PathStart>(input.readUTF())
+        enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(input.readUTF())
+        readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.FillMode>(it) }
+        readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(it) }
     }
 
-    /** Version-2 typed reveal record: exactly the fields [prop]'s reveal variant consumes. */
-    private fun readTypedReveal(input: DataInputStream, prop: PropKey): VectorAnimation.Reveal = when (prop) {
-        PropKey.DRAW_PROGRESS -> VectorAnimation.DrawConfig(
-            mode = enumValue(input.readUTF()),
-            start = enumValue(input.readUTF()),
-            direction = enumValue(input.readUTF()),
-        )
-        PropKey.FILL_PROGRESS -> VectorAnimation.FillRevealConfig(
-            fillMode = readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.FillMode>(it) },
-            fillDirection = readNullableEnum(input)?.let {
-                enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(it)
-            },
-        )
-        PropKey.CLIP_PROGRESS -> VectorAnimation.ClipRevealConfig(enumValue(input.readUTF()))
-        else -> throw IllegalStateException("Reveal record on non-reveal property ${prop.name}")
+    /** Version-2 typed reveal record: the fields the property consumed, validated and dropped. */
+    private fun discardVersionTwoReveal(input: DataInputStream, prop: PropKey) {
+        when (prop) {
+            PropKey.DRAW_PROGRESS -> {
+                enumValue<com.imorpher.vectormorph.core.model.DrawMode>(input.readUTF())
+                enumValue<com.imorpher.vectormorph.core.model.PathStart>(input.readUTF())
+                enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(input.readUTF())
+            }
+            PropKey.FILL_PROGRESS -> {
+                readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.FillMode>(it) }
+                readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(it) }
+            }
+            PropKey.CLIP_PROGRESS -> enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(input.readUTF())
+            else -> throw IllegalStateException("Reveal record on non-reveal property ${prop.name}")
+        }
     }
 
     /** Tagged union encoding of [AnimationTarget]; tags 0..4, unknown tags fail decode. */

@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.unit.dp
+import com.imorpher.vectormorph.core.animation.PropKey
 import com.imorpher.vectormorph.core.animation.SpringEasing
 import com.imorpher.vectormorph.core.animation.VectorAnimation
 import com.imorpher.vectormorph.core.animation.VectorAnimationCodec
@@ -31,19 +32,20 @@ import com.imorpher.vectormorph.core.interpolation.ColorInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.matching.PathMatcher
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.MorphDebugOptions
 import com.imorpher.vectormorph.core.model.PathMapping
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.model.Transform2D
 import com.imorpher.vectormorph.core.model.TransformOrigin
 import com.imorpher.vectormorph.core.model.ViewportNormalization
+import com.imorpher.vectormorph.core.model.effect.ClipAxis
+import com.imorpher.vectormorph.core.model.effect.ClipReveal
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.IssueSeverity
 import com.imorpher.vectormorph.core.plan.MorphCompatibility
 import com.imorpher.vectormorph.core.plan.MorphIssue
@@ -298,12 +300,14 @@ class CoreApiSurfaceTest {
             }
             path("outline", occurrence = 0) {
                 strokeReveal(
-                    start = PathStart.TOP_RIGHT,
-                    direction = DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT,
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Winding(com.imorpher.vectormorph.core.model.effect.WindingDirection.CLOCKWISE),
+                        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_RIGHT),
+                    ),
                     interval = 0f..0.5f,
                 )
-                fill(mode = FillMode.DIRECTIONAL, interval = 0.4f..0.9f)
-                clipReveal(direction = DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT, interval = 0.3f..0.6f)
+                fill(FillReveal.Linear(FillAxis.TOP_LEFT_TO_BOTTOM_RIGHT), interval = 0.4f..0.9f)
+                clipReveal(ClipReveal(ClipAxis.TOP_TO_BOTTOM), interval = 0.3f..0.6f)
                 gradient(
                     from = BrushSpec.Solid(Color.Red),
                     to = BrushSpec.Linear(listOf(Color.Red, Color.Blue), null, 0f, 0f, 24f, 24f),
@@ -315,29 +319,33 @@ class CoreApiSurfaceTest {
                     interval = 0f..1f,
                 )
             }
-            pathIndex(1) { drawProgress(mode = DrawMode.CENTER_OUT) }
+            pathIndex(1) { draw(StrokeReveal.OutsideIn) }
             group("layer") { rotation(from = 0f, to = 90f, pivot = TransformOrigin.Center) }
             allPaths { scale(from = 1f, to = 1.1f) }
             stagger(0.05f, DrawOrderStrategy.AUTO)
         }
 
         assertEquals(0.05f, animation.staggerDelay, 0f)
-        assertNotNull(animation.strokeRevealFor("outline", "outline", 0, 0))
-        assertNotNull(animation.fillRevealFor("outline", "outline", 0, 0))
+        assertTrue(animation.revealsFor("outline", "outline", 0, 0, PropKey.DRAW_PROGRESS).isNotEmpty())
+        assertTrue(animation.revealsFor("outline", "outline", 0, 0, PropKey.FILL_PROGRESS).isNotEmpty())
         assertNotNull(animation.warnings)
 
-        // Constructor-visible reveal payloads.
-        val draw = VectorAnimation.DrawConfig(mode = DrawMode.REVERSE, start = PathStart.CENTER, direction = DrawDirection.AUTO)
-        assertEquals(DrawMode.REVERSE, draw.mode)
-        val fill = VectorAnimation.FillRevealConfig(fillMode = FillMode.RADIAL, fillDirection = null)
-        assertEquals(FillMode.RADIAL, fill.fillMode)
-        val clip = VectorAnimation.ClipRevealConfig(direction = DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT)
-        assertEquals(DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT, clip.direction)
+        // Constructor-visible typed effects.
+        val draw = StrokeReveal.AlongPath(
+            StrokeReveal.StrokeTravel.Reverse,
+            StrokeReveal.StrokeAnchor.Center,
+        )
+        assertEquals(StrokeReveal.StrokeTravel.Reverse, draw.travel)
+        val fill = FillReveal.Radial
+        assertEquals(FillReveal.Radial, fill)
+        val clip = ClipReveal(ClipAxis.TOP_TO_BOTTOM)
+        assertEquals(ClipAxis.TOP_TO_BOTTOM, clip.direction)
 
-        // Wire round-trip stays on the public codec entry points.
+        // Wire round-trip stays on the public codec entry points; effects are code-defined
+        // and are not serialized.
         val decoded = VectorAnimationCodec.decode(VectorAnimationCodec.encode(animation))
         assertEquals(animation.staggerDelay, decoded.staggerDelay, 0f)
-        assertNotNull(decoded.strokeRevealFor("outline", "outline", 0, 0))
+        assertTrue(decoded.tracks.flatMap { it.segments }.all { it.reveal == null })
 
         assertEquals(0.5f, SpringEasing.MediumBouncy.dampingRatio, 0.0001f)
         assertEquals(1500f / 50f, SpringEasing.MediumBouncy.stiffness, 0.0001f)

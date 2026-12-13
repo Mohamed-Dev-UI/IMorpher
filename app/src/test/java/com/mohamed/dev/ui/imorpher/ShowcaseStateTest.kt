@@ -2,19 +2,17 @@ package com.mohamed.dev.ui.imorpher
 
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DirectionTraversal
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.StartPointStrategy
-import com.imorpher.vectormorph.core.model.StrokeFillStrategy
 import com.imorpher.vectormorph.core.model.TimingMode
 import com.imorpher.vectormorph.core.model.ViewportNormalization
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.mohamed.dev.ui.imorpher.showcase.AlignmentKind
 import com.mohamed.dev.ui.imorpher.showcase.AnchorEntry
 import com.mohamed.dev.ui.imorpher.showcase.IconCatalog
@@ -24,6 +22,7 @@ import com.mohamed.dev.ui.imorpher.showcase.ShowcaseOptions
 import com.mohamed.dev.ui.imorpher.showcase.ShowcaseState
 import com.mohamed.dev.ui.imorpher.showcase.ShowcaseStatePersistence
 import com.mohamed.dev.ui.imorpher.showcase.SnippetGenerator
+import com.mohamed.dev.ui.imorpher.showcase.StrokeTravelChoice
 import com.mohamed.dev.ui.imorpher.showcase.TintBuilders
 import com.mohamed.dev.ui.imorpher.showcase.TintMode
 import com.mohamed.dev.ui.imorpher.showcase.toAlignment
@@ -78,11 +77,9 @@ class ShowcaseStateTest {
         state.fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.CROSSFADE
         state.timing = TimingMode.BY_COMMAND
         state.colorSpace = ColorInterpolationSpace.OKLCH
-        state.keepRenderOrder = false
-        state.drawMode = DrawMode.CENTER_OUT
-        state.drawDirection = DrawDirection.BOTTOM_TO_TOP
-        state.pathStart = PathStart.BOTTOM_RIGHT
-        state.fillMode = com.imorpher.vectormorph.core.model.FillMode.RADIAL
+        state.strokeTravelChoice = StrokeTravelChoice.CENTER_OUT
+        state.strokeAnchor = StrokeReveal.StrokeAnchor.End
+        state.fillReveal = FillReveal.Radial
         state.staggerDelay = 0.2f
         state.staggerOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT
         state.startScale = 1.4f
@@ -94,10 +91,7 @@ class ShowcaseStateTest {
         state.colorEnabled = true
         state.startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_SOURCE
         state.pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.CLOCKWISE
-        state.directionTraversal = com.imorpher.vectormorph.core.model.DirectionTraversal.LEGACY
         state.drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.COUNTER_CLOCKWISE
-        state.strokeFill = com.imorpher.vectormorph.core.model.StrokeFillStrategy.MORPH
-        state.defaultFillDirection = com.imorpher.vectormorph.core.model.DrawDirection.BOTTOM_TO_TOP
         state.viewportNormalization = com.imorpher.vectormorph.core.model.ViewportNormalization.FIT
         state.alignment = com.mohamed.dev.ui.imorpher.showcase.AlignmentKind.BOTTOM_CENTER
         state.debugEnabled = true
@@ -130,11 +124,9 @@ class ShowcaseStateTest {
         assertEquals(before.fallback, state.fallback)
         assertEquals(before.timing, state.timing)
         assertEquals(before.colorSpace, state.colorSpace)
-        assertEquals(before.keepRenderOrder, state.keepRenderOrder)
-        assertEquals(before.drawMode, state.drawMode)
-        assertEquals(before.drawDirection, state.drawDirection)
-        assertEquals(before.pathStart, state.pathStart)
-        assertEquals(before.fillMode, state.fillMode)
+        assertEquals(before.strokeTravelChoice, state.strokeTravelChoice)
+        assertEquals(before.strokeAnchor, state.strokeAnchor)
+        assertEquals(before.fillReveal, state.fillReveal)
         assertEquals(before.staggerDelay, state.staggerDelay)
         assertEquals(before.staggerOrder, state.staggerOrder)
         assertEquals(before.startScale, state.startScale)
@@ -146,10 +138,7 @@ class ShowcaseStateTest {
         assertEquals(before.colorEnabled, state.colorEnabled)
         assertEquals(before.startPoint, state.startPoint)
         assertEquals(before.pathDirection, state.pathDirection)
-        assertEquals(before.directionTraversal, state.directionTraversal)
         assertEquals(before.drawOrder, state.drawOrder)
-        assertEquals(before.strokeFill, state.strokeFill)
-        assertEquals(before.defaultFillDirection, state.defaultFillDirection)
         assertEquals(before.viewportNormalization, state.viewportNormalization)
         assertEquals(before.alignment, state.alignment)
         assertEquals(before.debugEnabled, state.debugEnabled)
@@ -223,10 +212,9 @@ class ShowcaseStateTest {
             missingPath = MissingPathBehavior.SCALE
             timing = TimingMode.UNIFORM
             colorSpace = ColorInterpolationSpace.LINEAR_SRGB
-            keepRenderOrder = false
-            drawMode = DrawMode.OUTSIDE_IN
-            drawDirection = DrawDirection.LEFT_TO_RIGHT
-            pathStart = PathStart.CENTER
+            strokeTravelChoice = StrokeTravelChoice.OUTSIDE_IN
+            strokeAnchor = StrokeReveal.StrokeAnchor.Center
+            fillReveal = FillReveal.Sweep(startAngle = -90f, clockwise = false)
             staggerDelay = 0.25f
             startScale = 1.25f
             endRotation = -45f
@@ -235,10 +223,7 @@ class ShowcaseStateTest {
             colorEnabled = true
             startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_TARGET
             pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.COUNTER_CLOCKWISE
-            directionTraversal = com.imorpher.vectormorph.core.model.DirectionTraversal.LEGACY
             drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.CLOCKWISE
-            strokeFill = com.imorpher.vectormorph.core.model.StrokeFillStrategy.DRAW
-            defaultFillDirection = com.imorpher.vectormorph.core.model.DrawDirection.RIGHT_TO_LEFT
             viewportNormalization = com.imorpher.vectormorph.core.model.ViewportNormalization.FIT
             alignment = com.mohamed.dev.ui.imorpher.showcase.AlignmentKind.TOP_CENTER
             debugEnabled = true
@@ -275,10 +260,9 @@ class ShowcaseStateTest {
         assertEquals(original.missingPath, restored.missingPath)
         assertEquals(original.timing, restored.timing)
         assertEquals(original.colorSpace, restored.colorSpace)
-        assertEquals(original.keepRenderOrder, restored.keepRenderOrder)
-        assertEquals(original.drawMode, restored.drawMode)
-        assertEquals(original.drawDirection, restored.drawDirection)
-        assertEquals(original.pathStart, restored.pathStart)
+        assertEquals(original.strokeTravelChoice, restored.strokeTravelChoice)
+        assertEquals(original.strokeAnchor, restored.strokeAnchor)
+        assertEquals(original.fillReveal, restored.fillReveal)
         assertEquals(original.staggerDelay, restored.staggerDelay)
         assertEquals(original.startScale, restored.startScale)
         assertEquals(original.endRotation, restored.endRotation)
@@ -287,10 +271,7 @@ class ShowcaseStateTest {
         assertEquals(original.colorEnabled, restored.colorEnabled)
         assertEquals(original.startPoint, restored.startPoint)
         assertEquals(original.pathDirection, restored.pathDirection)
-        assertEquals(original.directionTraversal, restored.directionTraversal)
         assertEquals(original.drawOrder, restored.drawOrder)
-        assertEquals(original.strokeFill, restored.strokeFill)
-        assertEquals(original.defaultFillDirection, restored.defaultFillDirection)
         assertEquals(original.viewportNormalization, restored.viewportNormalization)
         assertEquals(original.alignment, restored.alignment)
         assertEquals(original.debugEnabled, restored.debugEnabled)
@@ -450,18 +431,14 @@ class ShowcaseStateTest {
             missingPath = MissingPathBehavior.KEEP
             timing = TimingMode.UNIFORM
             colorSpace = ColorInterpolationSpace.LINEAR_SRGB
-            strokeFill = StrokeFillStrategy.DRAW
             startPoint = StartPointStrategy.MATCH_TARGET
             pathDirection = PathDirectionStrategy.COUNTER_CLOCKWISE
-            directionTraversal = DirectionTraversal.LEGACY
-            drawOrder = DrawOrderStrategy.CLOCKWISE
+            drawOrder = DrawOrderStrategy.CUSTOM
             customDrawOrderNames = listOf("ring", "cross")
-            keepRenderOrder = false
             viewportNormalization = ViewportNormalization.FIT
             segmentBudget = 12
             simplificationTolerance = 0.4f
-            defaultFillDirection = DrawDirection.RIGHT_TO_LEFT
-            staggerDelay = 0.2f
+            fillReveal = FillReveal.Linear(FillAxis.RIGHT_TO_LEFT)
             customAnchors = listOf(AnchorEntry("ring", 0.25f))
             customMappings = listOf(PathMappingEdit("ring", "ring"))
             debugEnabled = true
@@ -475,25 +452,23 @@ class ShowcaseStateTest {
         }
         val snippet = SnippetGenerator.generate(state, SnippetGenerator.Target.MORPH_ICON)
         for (needle in listOf(
+            "pairing = PairingConfig(",
             "pathMatching = PathMatchingStrategy.BY_NAME",
             "missingPath = MissingPathBehavior.KEEP",
-            "timing = TimingMode.UNIFORM",
-            "colorSpace = ColorInterpolationSpace.LINEAR_SRGB",
-            "strokeFill = StrokeFillStrategy.DRAW",
             "startPoint = StartPointStrategy.MATCH_TARGET",
             "pathDirection = PathDirectionStrategy.COUNTER_CLOCKWISE",
-            "directionTraversal = DirectionTraversal.LEGACY",
-            "drawOrder = DrawOrderStrategy.CLOCKWISE",
-            "customDrawOrder = listOf(\"ring\", \"cross\")",
-            "keepRenderOrder = false",
-            "viewportNormalization = ViewportNormalization.FIT",
+            "customStartAlignments = mapOf(\"ring\" to 0.25f)",
+            "customMappings = listOf(PathMapping(source = \"ring\", target = \"ring\"))",
+            "geometry = GeometryConfig(",
             "segmentBudget = 12",
             "simplificationTolerance = 0.4f",
-            "defaultFillDirection = DrawDirection.RIGHT_TO_LEFT",
-            "staggerDelay = 0.2f",
-            "customDrawAnchors = mapOf(\"ring\" to 0.25f)",
-            "customMappings = listOf(PathMapping(source = \"ring\", target = \"ring\"))",
-            "debug = MorphDebugOptions(",
+            "viewportNormalization = ViewportNormalization.FIT",
+            "paint = PaintConfig(colorSpace = ColorInterpolationSpace.LINEAR_SRGB)",
+            "ordering = OrderingConfig(",
+            "paintOrder = PaintOrder.Custom(listOf(\"ring\", \"cross\"))",
+            "timing = TimingMode.UNIFORM",
+            "defaultFill = FillReveal.Linear(FillAxis.RIGHT_TO_LEFT)",
+            "debug = DebugConfig(",
             "showPathPoints = true",
             "markerArcFraction = 0.4f",
             "width = 56.dp",
@@ -510,10 +485,11 @@ class ShowcaseStateTest {
     fun snippetOmitsDefaultConfigurationValues() {
         val snippet = SnippetGenerator.generate(ShowcaseState(), SnippetGenerator.Target.MORPH_ICON)
         for (needle in listOf(
-            "pathMatching", "missingPath", "fallback", "timing", "colorSpace", "strokeFill",
-            "startPoint", "pathDirection", "directionTraversal", "drawOrder", "staggerDelay",
-            "customDrawAnchors", "customMappings", "customDrawOrder", "viewportNormalization",
-            "segmentBudget", "simplificationTolerance", "MorphDebugOptions", "keepRenderOrder",
+            "pairing", "geometry", "paint =", "ordering", "PathMatchingStrategy",
+            "MissingPathBehavior", "TimingMode", "ColorInterpolationSpace",
+            "StartPointStrategy", "PathDirectionStrategy", "paintOrder", "defaultFill",
+            "customStartAlignments", "customMappings", "customDrawOrder", "viewportNormalization",
+            "segmentBudget", "simplificationTolerance", "DebugConfig",
             "alignment =", "width =", "height =", "animationSpec", "motionPreference",
         )) {
             assertFalse("default '$needle' must be omitted from the snippet", snippet.contains(needle))
@@ -564,8 +540,10 @@ class ShowcaseStateTest {
 
     @Test
     fun optionListsExcludeCustomOnlyValues() {
-        assertFalse(ShowcaseOptions.drawModes.contains(DrawMode.CUSTOM))
-        assertFalse(ShowcaseOptions.pathStarts.contains(PathStart.CUSTOM))
+        assertTrue(
+            "custom arc offsets are editor-only, never a dropdown entry",
+            ShowcaseOptions.strokeAnchors.none { it is StrokeReveal.StrokeAnchor.Custom },
+        )
         assertTrue(ShowcaseOptions.motionPreferences.contains(MotionPreference.FULL))
         assertTrue(ShowcaseOptions.colorSpacesLabeled.size == ShowcaseOptions.colorSpaces.size)
     }
@@ -613,21 +591,15 @@ class ShowcaseStateTest {
             pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_GEOMETRY
             startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_SOURCE
             pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.CLOCKWISE
-            drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.CLOCKWISE
+            drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.CUSTOM
             customDrawOrderNames = listOf("path[2]", "path[1]")
             missingPath = MissingPathBehavior.MORPH_FROM_NEAREST
             fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE
             timing = TimingMode.BY_COMMAND
             colorSpace = ColorInterpolationSpace.OKLAB
-            strokeFill = com.imorpher.vectormorph.core.model.StrokeFillStrategy.MORPH
-            staggerDelay = 0.2f
-            staggerOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT
             customMappings = listOf(com.mohamed.dev.ui.imorpher.showcase.PathMappingEdit("path[1]", "path[2]"))
             customAnchors = listOf(com.mohamed.dev.ui.imorpher.showcase.AnchorEntry("path[1]", 0.25f))
-            fillMode = com.imorpher.vectormorph.core.model.FillMode.SWEEP
-            defaultFillDirection = DrawDirection.LEFT_TO_RIGHT
-            keepRenderOrder = false
-            directionTraversal = com.imorpher.vectormorph.core.model.DirectionTraversal.LEGACY
+            fillReveal = FillReveal.Sweep(startAngle = -90f, clockwise = false)
             segmentBudget = 12
             simplificationTolerance = 0.4f
             viewportNormalization = com.imorpher.vectormorph.core.model.ViewportNormalization.FIT
@@ -653,16 +625,11 @@ class ShowcaseStateTest {
                 colorSpace = ColorInterpolationSpace.OKLAB,
             ),
             ordering = com.imorpher.vectormorph.core.model.config.OrderingConfig(
-                paintOrder = com.imorpher.vectormorph.core.model.config.PaintOrder.Spatial(
-                    com.imorpher.vectormorph.core.model.config.SpatialAxis.CLOCKWISE,
+                paintOrder = com.imorpher.vectormorph.core.model.config.PaintOrder.Custom(
+                    listOf("path[2]", "path[1]"),
                 ),
                 timing = TimingMode.BY_COMMAND,
-                defaultFill = com.imorpher.vectormorph.core.model.effect.FillReveal.Sweep(
-                    startAngle = com.imorpher.vectormorph.core.reveal.DirectionMath.sweepStartAngle(
-                        DrawDirection.LEFT_TO_RIGHT,
-                    ),
-                    clockwise = true,
-                ),
+                defaultFill = FillReveal.Sweep(startAngle = -90f, clockwise = false),
             ),
             animation = null,
             debug = null,
@@ -694,7 +661,7 @@ class ShowcaseStateTest {
             markerArcFraction = 0.3f
         }
         assertEquals(
-            com.imorpher.vectormorph.core.model.MorphDebugOptions(
+            com.imorpher.vectormorph.core.model.config.DebugConfig(
                 showPathNumbers = true,
                 showDirection = true,
                 markerArcFraction = 0.3f,

@@ -88,14 +88,14 @@ fun ShowcaseScreen() {
                 state.fromIconName, state.toIconName, state.tintMode, state.durationMillis,
                 state.primary, state.secondary, state.accent, state.motionPreference,
                 state.pathMatching, state.missingPath, state.fallback, state.timing,
-                state.colorSpace, state.keepRenderOrder, state.drawMode, state.drawDirection,
-                state.pathStart, state.fillMode, state.staggerDelay, state.staggerOrder,
+                state.colorSpace, state.strokeTravelChoice, state.strokeAnchor, state.fillReveal,
+                state.staggerDelay, state.staggerOrder,
                 state.startScale, state.endScale, state.startRotation, state.endRotation,
                 state.strokeWidth, state.revealEnabled, state.colorEnabled,
                 // Panel-only fields (shared ConfigurationPanel): every one must appear so
                 // a change from a collapsed section still triggers the debounced save.
-                state.startPoint, state.pathDirection, state.directionTraversal,
-                state.drawOrder, state.strokeFill, state.defaultFillDirection,
+                state.startPoint, state.pathDirection,
+                state.drawOrder,
                 state.viewportNormalization, state.segmentBudget, state.simplificationTolerance,
                 state.customAnchors, state.customMappings, state.customDrawOrderNames,
                 state.debugEnabled, state.showPathPoints, state.showPathNumbers,

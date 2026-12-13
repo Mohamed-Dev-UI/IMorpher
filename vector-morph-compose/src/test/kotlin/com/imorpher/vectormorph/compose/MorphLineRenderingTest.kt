@@ -223,7 +223,7 @@ class MorphLineRenderingTest {
         val vector = strokedVector("draw", horizontalLine())
         val animation = com.imorpher.vectormorph.core.animation.VectorAnimation {
             defaultEasing(androidx.compose.animation.core.LinearEasing)
-            allPaths { strokeReveal(interval = 0f..1f) }
+            allPaths { strokeReveal(forwardFromStart(), interval = 0f..1f) }
         }
         val atZero = paintedCount(renderedSingle(vector, animation, 0f))
         val atHalf = paintedCount(renderedSingle(vector, animation, 0.5f))
@@ -236,8 +236,17 @@ class MorphLineRenderingTest {
     @Test
     fun reverseAndForwardRevealsDifferMidway() {
         val vector = strokedVector("dir", polyline())
-        val forward = renderedSingle(vector, reveal(DrawModeOf("FORWARD"), start = null), 0.35f)
-        val reverse = renderedSingle(vector, reveal(DrawModeOf("REVERSE"), start = null), 0.35f)
+        val forward = renderedSingle(vector, reveal(forwardFromStart()), 0.35f)
+        val reverse = renderedSingle(
+            vector,
+            reveal(
+                com.imorpher.vectormorph.core.model.effect.StrokeReveal.AlongPath(
+                    com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeTravel.Reverse,
+                    com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeAnchor.Start,
+                )
+            ),
+            0.35f,
+        )
         val delta = BitmapAsserts.meanAbsDifference(forward, reverse)
         assertTrue(
             "FORWARD and REVERSE must paint different portions midway (delta=$delta)",
@@ -258,10 +267,11 @@ class MorphLineRenderingTest {
                     // CENTER anchors the pen halfway around the circle, so the wrap gap is
                     // at its widest right after the pen passes the start — exactly where a
                     // wrongly-ordered wrap leg would cut a chord through the interior.
-                    start = com.imorpher.vectormorph.core.model.PathStart.CENTER,
-                    direction = com.imorpher.vectormorph.core.model.DrawDirection.AUTO,
+                    com.imorpher.vectormorph.core.model.effect.StrokeReveal.AlongPath(
+                        com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeTravel.Reverse,
+                        com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeAnchor.Center,
+                    ),
                     interval = 0f..1f,
-                    mode = com.imorpher.vectormorph.core.model.DrawMode.REVERSE,
                 )
             }
         }
@@ -301,8 +311,11 @@ class MorphLineRenderingTest {
             defaultEasing(androidx.compose.animation.core.LinearEasing)
             allPaths {
                 strokeReveal(
+                    com.imorpher.vectormorph.core.model.effect.StrokeReveal.AlongPath(
+                        com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeTravel.CenterOut(),
+                        com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeAnchor.Center,
+                    ),
                     interval = 0f..1f,
-                    mode = com.imorpher.vectormorph.core.model.DrawMode.CENTER_OUT,
                 )
             }
         }
@@ -313,44 +326,20 @@ class MorphLineRenderingTest {
         assertTrue(atHalf > atQuarter + 20)
     }
 
-    @Test
-    fun radialRevealOpensFromTheMiddleOfTheBounds() {
-        val vector = strokedVector("draw", horizontalLine())
-        val animation = com.imorpher.vectormorph.core.animation.VectorAnimation {
-            defaultEasing(androidx.compose.animation.core.LinearEasing)
-            allPaths {
-                strokeReveal(
-                    interval = 0f..1f,
-                    mode = com.imorpher.vectormorph.core.model.DrawMode.RADIAL,
-                )
-            }
-        }
-        val atHalf = renderedSingle(vector, animation, 0.5f)
-        // mid-reveal: only the central portion of the horizontal line is visible
-        var leftVisible = false
-        var rightVisible = false
-        val scale = framePx / 24f
-        val y = (12f * scale).toInt()
-        for (x in 0 until (6f * scale).toInt()) if (atHalf.getPixel(x, y) != 0) leftVisible = true
-        for (x in (18f * scale).toInt() until framePx) if (atHalf.getPixel(x, y) != 0) rightVisible = true
-        assertTrue("radial reveal must clip the line ends at p=0.5", !leftVisible && !rightVisible)
-    }
-
     // ------------------------------------------------------------------ helpers
 
-    private fun DrawModeOf(name: String) = com.imorpher.vectormorph.core.model.DrawMode.valueOf(name)
+    private fun forwardFromStart() =
+        com.imorpher.vectormorph.core.model.effect.StrokeReveal.AlongPath(
+            com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeTravel.Forward,
+            com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeAnchor.Start,
+        )
 
     private fun reveal(
-        mode: com.imorpher.vectormorph.core.model.DrawMode,
-        start: com.imorpher.vectormorph.core.model.PathStart?,
+        effect: com.imorpher.vectormorph.core.model.effect.StrokeReveal,
     ) = com.imorpher.vectormorph.core.animation.VectorAnimation {
         defaultEasing(androidx.compose.animation.core.LinearEasing)
         allPaths {
-            strokeReveal(
-                start = start ?: com.imorpher.vectormorph.core.model.PathStart.START,
-                interval = 0f..1f,
-                mode = mode,
-            )
+            strokeReveal(effect, interval = 0f..1f)
         }
     }
 

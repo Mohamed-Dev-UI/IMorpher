@@ -15,18 +15,18 @@ import com.imorpher.vectormorph.core.interpolation.ColorInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.model.PathMapping
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.effect.ClipAxis
+import com.imorpher.vectormorph.core.model.effect.ClipReveal
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.model.config.OrderingConfig
 import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.config.PairingConfig
@@ -208,11 +208,12 @@ class MorphPlanningTest {
             defaultEasing(LinearEasing)
             path("outline") {
                 easing = LinearEasing
-                strokeReveal(
-                    start = PathStart.TOP_RIGHT,
-                    direction = DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT,
+                draw(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_RIGHT),
+                    ),
                     interval = 0f..1f,
-                    mode = DrawMode.FORWARD,
                 )
             }
             at(0f) { scale = 0.8f; rotation = 350f }
@@ -224,10 +225,13 @@ class MorphPlanningTest {
         assertEquals(0.5f, frame.pathProps[0].props[PropKey.DRAW_PROGRESS.ordinal], 1e-4f)
         assertEquals(0.9f, frame.vectorProps[PropKey.SCALE_X.ordinal], 1e-4f)
         assertEquals(360f, frame.vectorProps[PropKey.ROTATION_DEG.ordinal], 1e-3f)
-        val draw = animation.drawConfigFor("outline", "outline", 0, 0)
-        assertNotNull(draw)
-        assertEquals(PathStart.TOP_RIGHT, draw!!.start)
-        assertEquals(DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT, draw.direction)
+        assertEquals(
+            StrokeReveal.AlongPath(
+                StrokeReveal.StrokeTravel.Forward,
+                StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_RIGHT),
+            ),
+            animation.revealsFor("outline", "outline", 0, 0, PropKey.DRAW_PROGRESS).single(),
+        )
     }
 
     @Test
@@ -330,15 +334,15 @@ class MorphPlanningTest {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
             pathIndex(0) {
-                drawProgress(0f, 1f)
-                fill()
+                draw(StrokeReveal.OutsideIn)
+                fill(FillReveal.Radial)
             }
         }
 
-        assertNotNull(animation.strokeRevealFor("alpha", "beta", 0, 1))
-        assertNotNull(animation.fillRevealFor("alpha", "beta", 0, 1))
-        assertNull(animation.strokeRevealFor("beta", "alpha", 1, 0))
-        assertNull(animation.fillRevealFor("beta", "alpha", 1, 0))
+        assertTrue(animation.revealsFor("alpha", "beta", 0, 1, PropKey.DRAW_PROGRESS).isNotEmpty())
+        assertTrue(animation.revealsFor("alpha", "beta", 0, 1, PropKey.FILL_PROGRESS).isNotEmpty())
+        assertTrue(animation.revealsFor("beta", "alpha", 1, 0, PropKey.DRAW_PROGRESS).isEmpty())
+        assertTrue(animation.revealsFor("beta", "alpha", 1, 0, PropKey.FILL_PROGRESS).isEmpty())
     }
 
     @Test
@@ -413,7 +417,7 @@ class MorphPlanningTest {
             defaultEasing(LinearEasing)
             group("body") {
                 rotation(0f, 90f)
-                clipReveal(direction = DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT)
+                clipReveal(ClipReveal(ClipAxis.TOP_TO_BOTTOM))
                 alpha(0.5f, 1f)
             }
             group("detail") { rotation(0f, 180f) }
@@ -476,7 +480,15 @@ class MorphPlanningTest {
         val plan = MorphPlanner.plan(prepared, prepared)
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
-            allPaths { strokeReveal(start = PathStart.START, interval = 0f..0.82f, mode = DrawMode.FORWARD) }
+            allPaths {
+                strokeReveal(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
+                    interval = 0f..0.82f,
+                )
+            }
             stagger(delay = 0.15f, order = DrawOrderStrategy.BY_INDEX)
         }
         val frame = EvaluatedFrame(plan)
@@ -507,7 +519,15 @@ class MorphPlanningTest {
         val plan = MorphPlanner.plan(prepared, prepared)
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
-            group("rays") { strokeReveal(start = PathStart.START, interval = 0f..0.7f, mode = DrawMode.FORWARD) }
+            group("rays") {
+                strokeReveal(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
+                    interval = 0f..0.7f,
+                )
+            }
             stagger(delay = 0.08f, order = DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT)
         }
         val evaluator = TimelineEvaluator(
@@ -671,15 +691,16 @@ class MorphPlanningTest {
             defaultEasing(LinearEasing)
             allPaths {
                 strokeReveal(
-                    start = PathStart.START,
-                    direction = DrawDirection.AUTO,
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
                     interval = 0f..1f,
-                    mode = DrawMode.FORWARD,
                 )
             }
             path("core") {
                 alpha(from = 0.15f, to = 1f, interval = 0.55f..0.85f)
-                fill(mode = FillMode.RADIAL, interval = 0.6f..0.95f)
+                fill(FillReveal.Radial, interval = 0.6f..0.95f)
             }
             stagger(delay = 0.08f, order = DrawOrderStrategy.CLOCKWISE)
         }

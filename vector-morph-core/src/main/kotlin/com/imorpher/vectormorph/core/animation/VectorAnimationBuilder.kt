@@ -5,10 +5,10 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.animation.BrushChannel
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
-import com.imorpher.vectormorph.core.model.FillMode
-import com.imorpher.vectormorph.core.model.PathStart
+import com.imorpher.vectormorph.core.model.effect.ClipReveal
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.MorphEffect
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 
 /**
  * `VectorAnimation { ... }` — the timeline DSL.
@@ -68,7 +68,7 @@ class VectorAnimationBuilder internal constructor() {
         val from: Float,
         val to: Float,
         val easing: Easing,
-        val reveal: Reveal?,
+        val reveal: MorphEffect?,
     )
 
     private data class BrushRequest(
@@ -149,35 +149,16 @@ class VectorAnimationBuilder internal constructor() {
 
     // ------------------------------------------------------------------ vector-level tracks
 
-    /** Reveals (draws) every path, optionally coupling the fill to follow the stroke. */
-    fun reveal(
-        mode: DrawMode = DrawMode.FORWARD,
-        start: PathStart = PathStart.AUTO,
-        direction: DrawDirection = DrawDirection.AUTO,
+    /** Draws every path with [effect] (the pen); write a separate fill track to trail it. */
+    fun draw(
+        effect: StrokeReveal,
         interval: ClosedFloatingPointRange<Float> = 0f..1f,
         easing: Easing? = null,
-        followWithFill: Boolean = true,
-    ) {
-        allPaths {
-            drawProgress(
-                interval = interval,
-                easing = easing ?: defaultEasing,
-                mode = mode,
-                start = start,
-                direction = direction,
-            )
-        }
-        if (followWithFill) {
-            // fill trails the stroke slightly for a polished "draw then fill" feel
-            val fillStart = (interval.start + (interval.endInclusive - interval.start) * 0.65f).coerceIn(0f, 1f)
-            allPaths {
-                fillProgress(0f, 1f, fillStart..interval.endInclusive, easing ?: defaultEasing)
-                fill(mode = FillMode.DIRECTIONAL, direction = direction)
-            }
-        }
+    ): Unit {
+        allPaths { draw(effect = effect, interval = interval, easing = easing ?: defaultEasing) }
     }
 
-    /** Vector-level convenience: the pen effect on every path (see the path-scope overload). */
+    /** Vector-level convenience: draw progress on every path without declaring an effect. */
     fun drawProgress(from: Float = 0f, to: Float = 1f, interval: ClosedFloatingPointRange<Float> = 0f..1f, easing: Easing? = null) {
         allPaths { drawProgress(from, to, interval, easing ?: defaultEasing) }
     }
@@ -187,20 +168,13 @@ class VectorAnimationBuilder internal constructor() {
         allPaths { fillProgress(from, to, interval, easing ?: defaultEasing) }
     }
 
-    /**
-     * Vector-level convenience: configured fill reveal on every path (mode + direction).
-     * A null [direction] means "inherit" — it is resolved at build time from the target's
-     * first explicitly declared stroke draw direction (default `AUTO` strokes are not
-     * sources), or left null for the renderer's
-     * [com.imorpher.vectormorph.core.model.MorphConfiguration.defaultFillDirection] fallback.
-     */
+    /** Fills every path with [effect]; the effect names its own axis, angle, and feather. */
     fun fill(
-        mode: FillMode = FillMode.DIRECTIONAL,
-        direction: DrawDirection? = null,
+        effect: FillReveal,
         interval: ClosedFloatingPointRange<Float> = 0f..1f,
         easing: Easing? = null,
-    ) {
-        allPaths { fill(mode, direction, interval, easing ?: defaultEasing) }
+    ): Unit {
+        allPaths { fill(effect = effect, interval = interval, easing = easing ?: defaultEasing) }
     }
 
     /** Vector-level convenience: overrides every path's morph fraction (see path-scope morph). */
@@ -245,15 +219,15 @@ class VectorAnimationBuilder internal constructor() {
         )
     }
 
-    /** Reveals inherited group clipping geometry along a directional moving edge. */
+    /** Reveals inherited group clipping geometry along [effect]'s moving edge. */
     fun clipReveal(
+        effect: ClipReveal,
         from: Float = 0f,
         to: Float = 1f,
-        direction: DrawDirection = DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT,
         interval: ClosedFloatingPointRange<Float> = 0f..1f,
         easing: Easing? = null,
-    ) = allPaths {
-        clipReveal(from, to, direction, interval, easing ?: defaultEasing)
+    ): Unit {
+        allPaths { clipReveal(effect, from, to, interval, easing ?: defaultEasing) }
     }
 
     /** Animate every path's stroke paint from one solid color to another. */
@@ -279,7 +253,7 @@ class VectorAnimationBuilder internal constructor() {
         to: Float,
         interval: ClosedFloatingPointRange<Float>,
         easing: Easing,
-        reveal: Reveal? = null,
+        reveal: MorphEffect? = null,
     ) {
         val start = interval.start.coerceIn(0f, 1f)
         val end = interval.endInclusive.coerceIn(0f, 1f)
@@ -351,35 +325,14 @@ class VectorAnimationBuilder internal constructor() {
         }
 
         // 2) Compile explicit intervals together per (target, property). This preserves every
-        //    interval and lets a timeline hold the previous value across gaps.
-        //    Fill-direction inheritance: a fill request without its own direction adopts the
-        //    direction of the first explicitly-directioned (non-AUTO) DRAW_PROGRESS request on
-        //    the exact same target, so strokeReveal(direction = X) + fill() stop contradicting
-        //    while default-directioned strokes stay out of the way: AUTO is not a source (skipped,
-        //    not a blocker — a later explicit stroke still fills the slot), so the renderer's
-        //    MorphConfiguration.defaultFillDirection fallback survives for all-default combos
-        //    (plan task 6 / C5, rule 5).
-        val firstDrawDirectionByTarget = HashMap<AnimationTarget, DrawDirection>()
-        for (request in scalars) {
-            val stroke = request.reveal as? DrawConfig
-            if (request.prop == PropKey.DRAW_PROGRESS && stroke != null &&
-                stroke.direction != DrawDirection.AUTO &&
-                !firstDrawDirectionByTarget.containsKey(request.target)
-            ) {
-                firstDrawDirectionByTarget[request.target] = stroke.direction
-            }
-        }
+        //    interval and lets a timeline hold the previous value across gaps. Reveal payloads
+        //    are typed effects carried as-is: a fill expresses its own axis/sweep, so there is
+        //    no direction-inheritance channel to resolve.
         for ((targetAndProperty, requests) in scalars.groupBy { it.target to it.prop }) {
             val target = targetAndProperty.first
             sortedByStartAndCheckOverlap(requests, targetAndProperty.second)
-            val inheritedStrokeDirection = if (targetAndProperty.second == PropKey.FILL_PROGRESS) {
-                firstDrawDirectionByTarget[target]
-            } else {
-                null
-            }
             val segments = requests.sortedBy { it.start }.map { req ->
-                VectorAnimation.Segment(req.start, req.end, req.from, req.to, req.easing,
-                    resolveInheritedFillDirection(req.reveal, inheritedStrokeDirection))
+                VectorAnimation.Segment(req.start, req.end, req.from, req.to, req.easing, req.reveal)
             }
             compiledScalars.add(
                 VectorAnimation.Track(
@@ -449,29 +402,9 @@ class VectorAnimationBuilder internal constructor() {
             }
         }
     }
-
-    /**
-     * Resolves the fill direction carried by a compiled FILL_PROGRESS [reveal]: a config
-     * with a null [FillRevealConfig.fillDirection] copies [strokeDirection] — the target's
-     * first **explicitly declared** draw direction. Default-directioned (`AUTO`) strokes
-     * are not sources, so unresolved configs keep null and the renderer falls back to
-     * [com.imorpher.vectormorph.core.model.MorphConfiguration.defaultFillDirection].
-     * FillRevealConfig is immutable, so this constructs a copy rather than mutating.
-     */
-    private fun resolveInheritedFillDirection(
-        reveal: Reveal?,
-        strokeDirection: DrawDirection?,
-    ): Reveal? {
-        val fill = reveal as? FillRevealConfig ?: return reveal
-        if (fill.fillDirection != null || strokeDirection == null) return fill
-        return FillRevealConfig(
-            fillMode = fill.fillMode,
-            fillDirection = strokeDirection,
-        )
-    }
 }
 
-// ------------------------------------------------------------------ scopes
+    // ------------------------------------------------------------------ scopes
 
 /** Property setter available inside `at(t) { ... }` keyframes. */
 class KeyframeScope internal constructor() {
@@ -563,39 +496,39 @@ class PathAnimationScope internal constructor(
      */
     var easing: Easing = builder.defaultEasing
 
-    private fun cfg(
-        mode: DrawMode, start: PathStart, direction: DrawDirection,
-    ) = VectorAnimation.DrawConfig(mode, start, direction)
-
     /**
-     * Progressive stroke draw-on. This is the pen-drawing effect.
-     * [mode] picks FORWARD/REVERSE/CENTER_OUT/OUTSIDE_IN/RADIAL; [start] picks where drawing
-     * begins (for closed paths the engine finds the best matching point automatically);
-     * [direction] picks the overall travel direction.
+     * Progressive stroke draw-on. This is the pen-drawing effect: [effect] names the
+     * travel mode and anchor, so no separate start/direction/mode knobs exist here.
      */
+    fun draw(
+        effect: StrokeReveal,
+        from: Float = 0f,
+        to: Float = 1f,
+        interval: ClosedFloatingPointRange<Float> = 0f..1f,
+        easing: Easing? = null,
+    ) {
+        builder.addScalar(
+            target, PropKey.DRAW_PROGRESS, from, to, interval, easing ?: this.easing,
+            reveal = effect,
+        )
+    }
+
+    /** Alias of [draw] expressing stroke intent. */
+    fun strokeReveal(
+        effect: StrokeReveal,
+        interval: ClosedFloatingPointRange<Float> = 0f..1f,
+        easing: Easing? = null,
+    ) = draw(effect, interval = interval, easing = easing)
+
+    /** Plain draw progress without a typed effect (the renderer's default pen applies). */
     fun drawProgress(
         from: Float = 0f,
         to: Float = 1f,
         interval: ClosedFloatingPointRange<Float> = 0f..1f,
         easing: Easing? = null,
-        mode: DrawMode = DrawMode.FORWARD,
-        start: PathStart = PathStart.AUTO,
-        direction: DrawDirection = DrawDirection.AUTO,
     ) {
-        builder.addScalar(
-            target, PropKey.DRAW_PROGRESS, from, to, interval, easing ?: this.easing,
-            reveal = cfg(mode, start, direction),
-        )
+        builder.addScalar(target, PropKey.DRAW_PROGRESS, from, to, interval, easing ?: this.easing)
     }
-
-    /** Alias of [drawProgress] expressing stroke intent. */
-    fun strokeReveal(
-        start: PathStart = PathStart.AUTO,
-        direction: DrawDirection = DrawDirection.AUTO,
-        interval: ClosedFloatingPointRange<Float> = 0f..1f,
-        easing: Easing? = null,
-        mode: DrawMode = DrawMode.FORWARD,
-    ) = drawProgress(interval = interval, easing = easing, mode = mode, start = start, direction = direction)
 
     /** Fill reveal progress. */
     fun fillProgress(
@@ -607,35 +540,31 @@ class PathAnimationScope internal constructor(
         builder.addScalar(target, PropKey.FILL_PROGRESS, from, to, interval, easing ?: this.easing)
     }
 
-    /** Vector-level convenience: configured fill reveal on every path (mode + direction). */
+    /** Fills this target with [effect]; the effect carries its own axis/angle/feather. */
     fun fill(
-        mode: FillMode = FillMode.DIRECTIONAL,
-        /** Travel direction of the fill sweep; null = inherit the first **explicitly declared**
-         * draw direction of this target's stroke requests at build time. Default-directioned
-         * (`AUTO`) strokes are not sources: the fill then stays null and the renderer falls
-         * back to [com.imorpher.vectormorph.core.model.MorphConfiguration.defaultFillDirection]. */
-        direction: DrawDirection? = null,
+        effect: FillReveal,
+        from: Float = 0f,
+        to: Float = 1f,
         interval: ClosedFloatingPointRange<Float> = 0f..1f,
         easing: Easing? = null,
     ) {
         builder.addScalar(
-            target, PropKey.FILL_PROGRESS, 0f, 1f, interval, easing ?: this.easing,
-            reveal = FillRevealConfig(fillMode = mode, fillDirection = direction),
+            target, PropKey.FILL_PROGRESS, from, to, interval, easing ?: this.easing,
+            reveal = effect,
         )
     }
 
     /** Progressively reveals the inherited clipping mask of this path's named group. */
     fun clipReveal(
+        effect: ClipReveal,
         from: Float = 0f,
         to: Float = 1f,
-        direction: DrawDirection = DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT,
         interval: ClosedFloatingPointRange<Float> = 0f..1f,
         easing: Easing? = null,
     ) {
-        require(direction != DrawDirection.CUSTOM) { "Use CustomVectorAnimation for custom clip geometry" }
         builder.addScalar(
             target, PropKey.CLIP_PROGRESS, from, to, interval, easing ?: this.easing,
-            reveal = ClipRevealConfig(direction),
+            reveal = effect,
         )
     }
 

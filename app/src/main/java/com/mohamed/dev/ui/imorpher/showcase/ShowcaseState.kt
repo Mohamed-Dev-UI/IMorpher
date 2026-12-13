@@ -11,10 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.MorphDebugOptions
@@ -25,20 +22,18 @@ import com.imorpher.vectormorph.core.model.config.PaintConfig
 import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.config.PairingConfig
 import com.imorpher.vectormorph.core.model.config.SpatialAxis
+import com.imorpher.vectormorph.core.model.effect.ClipAxis
 import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
+import com.imorpher.vectormorph.core.model.effect.WindingDirection
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
 import com.imorpher.vectormorph.core.model.PathMapping
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.StartPointStrategy
-import com.imorpher.vectormorph.core.model.StrokeFillStrategy
 import com.imorpher.vectormorph.core.model.TimingMode
-import com.imorpher.vectormorph.core.model.DirectionTraversal
 import com.imorpher.vectormorph.core.model.ViewportNormalization
-import com.imorpher.vectormorph.core.reveal.DirectionMath
-import com.imorpher.vectormorph.core.reveal.DrawResolutionWarning
 
 /** Tint style selected in playgrounds: none, one solid color, or a gradient. */
 enum class TintMode { NONE, SOLID, GRADIENT }
@@ -66,6 +61,15 @@ data class AnchorEntry(val pathName: String, val fraction: Float)
 /** One row of the mappings editor: source path [source] morphs into [target]. */
 data class PathMappingEdit(val source: String, val target: String)
 
+/** Stroke travel options surfaced by the playground dropdowns. */
+enum class StrokeTravelChoice(val label: String) {
+    FORWARD("Forward"),
+    REVERSE("Reverse"),
+    CENTER_OUT("Center out"),
+    WINDING_CLOCKWISE("Winding clockwise"),
+    OUTSIDE_IN("Outside in"),
+}
+
 /**
  * Shared, fully mutable parameter state behind every playground. Each playground owns one
  * instance (remembered), and the common controls render directly from it.
@@ -91,13 +95,9 @@ class ShowcaseState {
     var fallback by mutableStateOf(FallbackStrategyDefault)
     var timing by mutableStateOf(TimingMode.BY_PATH_LENGTH)
     var colorSpace by mutableStateOf(ColorInterpolationSpace.SRGB)
-    var keepRenderOrder by mutableStateOf(true)
     var startPoint by mutableStateOf(StartPointStrategy.AUTO)
     var pathDirection by mutableStateOf(PathDirectionStrategy.AUTO)
-    var directionTraversal by mutableStateOf(DirectionTraversal.HONOR_DIRECTION)
     var drawOrder by mutableStateOf(DrawOrderStrategy.AUTO)
-    var strokeFill by mutableStateOf(StrokeFillStrategy.AUTO)
-    var defaultFillDirection by mutableStateOf(DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT)
     var viewportNormalization by mutableStateOf(ViewportNormalization.STRETCH)
 
     // --- geometry budget
@@ -127,10 +127,11 @@ class ShowcaseState {
     var specKind by mutableStateOf(AnimationSpecKind.TWEEN)
 
     // --- reveal geometry
-    var drawMode by mutableStateOf(DrawMode.FORWARD)
-    var drawDirection by mutableStateOf(DrawDirection.AUTO)
-    var pathStart by mutableStateOf(PathStart.AUTO)
-    var fillMode by mutableStateOf(FillMode.DIRECTIONAL)
+    var strokeTravelChoice by mutableStateOf(StrokeTravelChoice.FORWARD)
+    var strokeAnchor by mutableStateOf<StrokeReveal.StrokeAnchor>(
+        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_LEFT),
+    )
+    var fillReveal by mutableStateOf<FillReveal>(FillReveal.Linear(FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT))
 
     // --- stagger / order
     var staggerDelay by mutableStateOf(0f)
@@ -153,20 +154,23 @@ class ShowcaseState {
     val toIcon: Any get() = IconCatalog.icon(toIconName)
 
     /**
-     * Coherence diagnostics for the selected start/direction/mode combo, resolved through
-     * `DirectionMath.resolve` (the renderer's anchor-precedence contract): empty when the
-     * pickers agree, otherwise the conflict warnings playgrounds surface as a hint under
-     * the start/direction dropdowns.
-     *
-     * Mode handling: [DrawMode.RADIAL] short-circuits to no warnings — a radial reveal
-     * renders through a circular clip centred on the path centroid, so neither the anchor
-     * nor the direction takes part and a conflict hint would be noise. [DrawMode.CUSTOM]
-     * is not listed in the pickers and resolves like FORWARD inside the resolver, so the
-     * stored value passes through unchanged.
+     * The typed stroke reveal described by the playground pickers. [StrokeTravelChoice.OUTSIDE_IN]
+     * carries no anchor (the mode grows from both contour ends); every other travel pairs with
+     * the selected [strokeAnchor].
      */
-    fun startDirectionWarnings(): List<DrawResolutionWarning> {
-        if (drawMode == DrawMode.RADIAL) return emptyList()
-        return DirectionMath.resolve(pathStart, drawDirection, drawMode).warnings
+    fun strokeReveal(): StrokeReveal = when (strokeTravelChoice) {
+        StrokeTravelChoice.FORWARD ->
+            StrokeReveal.AlongPath(StrokeReveal.StrokeTravel.Forward, strokeAnchor)
+        StrokeTravelChoice.REVERSE ->
+            StrokeReveal.AlongPath(StrokeReveal.StrokeTravel.Reverse, strokeAnchor)
+        StrokeTravelChoice.CENTER_OUT ->
+            StrokeReveal.AlongPath(StrokeReveal.StrokeTravel.CenterOut(), strokeAnchor)
+        StrokeTravelChoice.WINDING_CLOCKWISE ->
+            StrokeReveal.AlongPath(
+                StrokeReveal.StrokeTravel.Winding(WindingDirection.CLOCKWISE),
+                strokeAnchor,
+            )
+        StrokeTravelChoice.OUTSIDE_IN -> StrokeReveal.OutsideIn
     }
 
     /**
@@ -189,11 +193,9 @@ class ShowcaseState {
         fallback = defaults.fallback
         timing = defaults.timing
         colorSpace = defaults.colorSpace
-        keepRenderOrder = defaults.keepRenderOrder
-        drawMode = defaults.drawMode
-        drawDirection = defaults.drawDirection
-        pathStart = defaults.pathStart
-        fillMode = defaults.fillMode
+        strokeTravelChoice = defaults.strokeTravelChoice
+        strokeAnchor = defaults.strokeAnchor
+        fillReveal = defaults.fillReveal
         staggerDelay = defaults.staggerDelay
         staggerOrder = defaults.staggerOrder
         startScale = defaults.startScale
@@ -205,10 +207,7 @@ class ShowcaseState {
         colorEnabled = defaults.colorEnabled
         startPoint = defaults.startPoint
         pathDirection = defaults.pathDirection
-        directionTraversal = defaults.directionTraversal
         drawOrder = defaults.drawOrder
-        strokeFill = defaults.strokeFill
-        defaultFillDirection = defaults.defaultFillDirection
         viewportNormalization = defaults.viewportNormalization
         segmentBudget = defaults.segmentBudget
         simplificationTolerance = defaults.simplificationTolerance
@@ -252,25 +251,76 @@ object ShowcaseOptions {
     val fallbacks = com.imorpher.vectormorph.core.model.FallbackStrategy.entries
     val timings = TimingMode.entries
     val colorSpaces = ColorInterpolationSpace.entries
-    val drawModes = DrawMode.entries.filter { it != DrawMode.CUSTOM }
-    val drawDirections = DrawDirection.entries.filter { it !in setOf(DrawDirection.CUSTOM) }
-    val pathStarts = PathStart.entries.filter { it != PathStart.CUSTOM }
-    val fillModes = FillMode.entries
+    val strokeTravelChoices = StrokeTravelChoice.entries
+    val strokeAnchors: List<StrokeReveal.StrokeAnchor> = listOf(
+        StrokeReveal.StrokeAnchor.Start,
+        StrokeReveal.StrokeAnchor.End,
+        StrokeReveal.StrokeAnchor.Center,
+        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_LEFT),
+        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_RIGHT),
+        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.BOTTOM_LEFT),
+        StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.BOTTOM_RIGHT),
+        StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.LEFT),
+        StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT),
+        StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.TOP),
+        StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.BOTTOM),
+    )
+    val fillReveals: List<FillReveal> = listOf(
+        FillReveal.Fade,
+        FillReveal.Radial,
+        FillReveal.Linear(FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT),
+        FillReveal.Linear(FillAxis.LEFT_TO_RIGHT),
+        FillReveal.Linear(FillAxis.TOP_TO_BOTTOM),
+        FillReveal.Sweep(startAngle = -90f, clockwise = true),
+        FillReveal.Sweep(startAngle = -90f, clockwise = false),
+        FillReveal.PathTraversal,
+    )
     val staggerOrders = DrawOrderStrategy.entries.filter { it != DrawOrderStrategy.CUSTOM }
     val tintModes = TintMode.entries
 
     val startPoints = StartPointStrategy.entries
     val pathDirections = PathDirectionStrategy.entries
-    val directionTraversals = DirectionTraversal.entries
     val drawOrders = DrawOrderStrategy.entries.filter { it != DrawOrderStrategy.CUSTOM }
-    val strokeFills = StrokeFillStrategy.entries
     val viewportNormalizations = ViewportNormalization.entries
     val alignments = AlignmentKind.entries
     val specKinds = AnimationSpecKind.entries
-    val fillDirections = DrawDirection.entries.filter { it != DrawDirection.CUSTOM }
 
     val colorSpacesLabeled = listOf("SRGB", "Linear sRGB", "OKLab", "OKLCH")
 }
+
+/** Human-readable label for a typed stroke anchor. */
+fun StrokeReveal.StrokeAnchor.label(): String = when (this) {
+    StrokeReveal.StrokeAnchor.Start -> "Start"
+    StrokeReveal.StrokeAnchor.End -> "End"
+    StrokeReveal.StrokeAnchor.Center -> "Center"
+    is StrokeReveal.StrokeAnchor.Corner -> when (corner) {
+        StrokeReveal.Corner.TOP_LEFT -> "Corner top left"
+        StrokeReveal.Corner.TOP_RIGHT -> "Corner top right"
+        StrokeReveal.Corner.BOTTOM_LEFT -> "Corner bottom left"
+        StrokeReveal.Corner.BOTTOM_RIGHT -> "Corner bottom right"
+    }
+    is StrokeReveal.StrokeAnchor.Edge -> when (edge) {
+        StrokeReveal.Edge.LEFT -> "Edge left"
+        StrokeReveal.Edge.RIGHT -> "Edge right"
+        StrokeReveal.Edge.TOP -> "Edge top"
+        StrokeReveal.Edge.BOTTOM -> "Edge bottom"
+    }
+    is StrokeReveal.StrokeAnchor.Custom -> "Arc ${(arcFraction * 100).toInt()}%"
+}
+
+/** Human-readable label for a typed fill reveal. */
+fun FillReveal.label(): String = when (this) {
+    FillReveal.Fade -> "Fade"
+    FillReveal.Radial -> "Radial"
+    is FillReveal.Linear -> "Linear ${axis.label()}" + if (feather > 0f) " feather" else ""
+    is FillReveal.Sweep -> "Sweep ${if (clockwise) "clockwise" else "counter-clockwise"}"
+    FillReveal.PathTraversal -> "Path traversal"
+}
+
+private fun FillAxis.label(): String = name.lowercase().replace('_', ' ')
+
+/** Human-readable label for a clip axis. */
+fun ClipAxis.label(): String = name.lowercase().replace('_', ' ')
 
 /** Curated [from, to] icon pairs for the topical showcases. */
 object IconPairs {
@@ -329,7 +379,7 @@ fun ShowcaseState.toConfiguration(): MorphConfiguration = MorphConfiguration(
     ordering = OrderingConfig(
         paintOrder = toPaintOrder(),
         timing = timing,
-        defaultFill = toDefaultFill(),
+        defaultFill = fillReveal,
     ),
     animation = null,
     debug = toDebugOptions(),
@@ -351,30 +401,6 @@ private fun ShowcaseState.toPaintOrder(): PaintOrder = when (drawOrder) {
     DrawOrderStrategy.TOP_TO_BOTTOM -> PaintOrder.Spatial(SpatialAxis.TOP_TO_BOTTOM)
     DrawOrderStrategy.BOTTOM_TO_TOP -> PaintOrder.Spatial(SpatialAxis.BOTTOM_TO_TOP)
     DrawOrderStrategy.AUTO, DrawOrderStrategy.BY_INDEX -> PaintOrder.DeclarationOrder
-}
-
-/** Maps the legacy fill-mode + direction pair onto a typed [FillReveal]. */
-private fun ShowcaseState.toDefaultFill(): FillReveal = when (fillMode) {
-    FillMode.FADE -> FillReveal.Fade
-    FillMode.RADIAL -> FillReveal.Radial
-    FillMode.PATH_TRAVERSAL -> FillReveal.PathTraversal
-    FillMode.SWEEP -> FillReveal.Sweep(
-        startAngle = DirectionMath.sweepStartAngle(defaultFillDirection),
-        clockwise = defaultFillDirection != DrawDirection.COUNTER_CLOCKWISE,
-    )
-    FillMode.LINEAR, FillMode.DIRECTIONAL ->
-        FillReveal.Linear(defaultFillDirection.toFillAxis())
-}
-
-private fun DrawDirection.toFillAxis(): FillAxis = when (this) {
-    DrawDirection.LEFT_TO_RIGHT -> FillAxis.LEFT_TO_RIGHT
-    DrawDirection.RIGHT_TO_LEFT -> FillAxis.RIGHT_TO_LEFT
-    DrawDirection.TOP_TO_BOTTOM -> FillAxis.TOP_TO_BOTTOM
-    DrawDirection.BOTTOM_TO_TOP -> FillAxis.BOTTOM_TO_TOP
-    DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT -> FillAxis.TOP_LEFT_TO_BOTTOM_RIGHT
-    DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT -> FillAxis.BOTTOM_LEFT_TO_TOP_RIGHT
-    DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT -> FillAxis.BOTTOM_RIGHT_TO_TOP_LEFT
-    else -> FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT
 }
 
 /** [MorphConfiguration.debug] value for the current state (null while overlays are off). */

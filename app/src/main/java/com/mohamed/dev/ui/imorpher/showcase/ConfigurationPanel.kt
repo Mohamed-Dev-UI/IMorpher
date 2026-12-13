@@ -108,13 +108,10 @@ private fun buildSections(
             ShowcaseDropdown("Path direction", ShowcaseOptions.pathDirections, state.pathDirection) {
                 state.pathDirection = it
             }
-            ShowcaseDropdown("Travel policy", ShowcaseOptions.directionTraversals, state.directionTraversal) {
-                state.directionTraversal = it
-            }
             EditableList(
-                label = "Draw anchors (pen start arc fraction)",
+                label = "Geometry alignments (arc fraction under CUSTOM start point)",
                 entries = state.customAnchors,
-                emptyLabel = "No custom anchors",
+                emptyLabel = "No custom alignments",
                 onRemove = { removed -> state.customAnchors = state.customAnchors.filter { it != removed } },
                 rowLabel = { "${it.pathName} · ${(it.fraction * 100).roundToInt()}%" },
             )
@@ -135,7 +132,6 @@ private fun buildSections(
                     state.customDrawOrderNames = state.customDrawOrderNames + name
                 }
             }
-            LabeledSwitch("Keep render order", state.keepRenderOrder) { state.keepRenderOrder = it }
             ShowcaseSlider(
                 label = "Stagger delay",
                 value = state.staggerDelay,
@@ -149,13 +145,14 @@ private fun buildSections(
         },
         section("Paint & color") {
             ShowcaseDropdown("Colors", ShowcaseOptions.colorSpaces, state.colorSpace) { state.colorSpace = it }
-            ShowcaseDropdown("Stroke ↔ fill", ShowcaseOptions.strokeFills, state.strokeFill) { state.strokeFill = it }
         },
         section("Fill reveal") {
-            ShowcaseDropdown("Fill mode", ShowcaseOptions.fillModes, state.fillMode) { state.fillMode = it }
-            ShowcaseDropdown("Fill direction", ShowcaseOptions.fillDirections, state.defaultFillDirection) {
-                state.defaultFillDirection = it
-            }
+            ShowcaseDropdown(
+                "Fill reveal",
+                ShowcaseOptions.fillReveals,
+                state.fillReveal,
+                optionLabel = { it.label() },
+            ) { state.fillReveal = it }
         },
         section("Missing & fallback") {
             ShowcaseDropdown("Missing paths", ShowcaseOptions.missingPaths, state.missingPath) { state.missingPath = it }

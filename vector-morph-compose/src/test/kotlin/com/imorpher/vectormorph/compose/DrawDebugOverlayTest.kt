@@ -14,12 +14,10 @@ import com.imorpher.vectormorph.core.animation.EvaluatedFrame
 import com.imorpher.vectormorph.core.animation.TimelineEvaluator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.model.MorphDebugOptions
-import com.imorpher.vectormorph.core.model.PathStart
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import com.imorpher.vectormorph.core.reveal.DrawResolutionWarning
 import org.junit.Assert.assertEquals
@@ -109,18 +107,25 @@ class DrawDebugOverlayTest {
     private val cornerRectX = 0..24
     private val cornerRectY = 0..14
 
-    /** The AUTO-start reveal animation the probes reuse over 0..1. */
+    /** The reveal animation the probes reuse over 0..1. */
     private fun reveal(
-        start: PathStart = PathStart.AUTO,
-        direction: DrawDirection,
-        mode: DrawMode = DrawMode.FORWARD,
+        anchor: StrokeReveal.StrokeAnchor,
+        travel: StrokeReveal.StrokeTravel = StrokeReveal.StrokeTravel.Forward,
     ): VectorAnimationSpec = VectorAnimationSpec {
         defaultEasing(LinearEasing)
         allPaths {
-            drawProgress(
-                from = 0f, to = 1f, interval = 0f..1f,
-                mode = mode, start = start, direction = direction,
+            draw(
+                StrokeReveal.AlongPath(travel, anchor),
+                interval = 0f..1f,
             )
+        }
+    }
+
+    /** A reveal whose resolution records a warning (OutsideIn ignores the anchor). */
+    private fun warnedReveal(): VectorAnimationSpec = VectorAnimationSpec {
+        defaultEasing(LinearEasing)
+        allPaths {
+            draw(StrokeReveal.OutsideIn, interval = 0f..1f)
         }
     }
 
@@ -144,7 +149,7 @@ class DrawDebugOverlayTest {
      */
     @Test
     fun resolvedAnchorDotPaintsAtTheResolvedAnchorWhenEnabled() {
-        val animation = reveal(direction = DrawDirection.RIGHT_TO_LEFT)
+        val animation = reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT))
         val disabled = renderLineFrame(animation, debug = null)
         val enabled = renderLineFrame(animation, debug = allToggles)
 
@@ -167,7 +172,7 @@ class DrawDebugOverlayTest {
      */
     @Test
     fun disabledOverlayStaysByteIdenticalEvenWithWarnings() {
-        val animation = reveal(direction = DrawDirection.RIGHT_TO_LEFT)
+        val animation = reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT))
         val plain = renderLineFrame(animation, debug = null)
         assertTrue("calibration guard: the plain scene must paint", plain.litPixelsKey().count > 0)
         assertTrue(
@@ -175,16 +180,11 @@ class DrawDebugOverlayTest {
             plain.sameAs(renderLineFrame(animation, debug = null)),
         )
 
-        val conflict = reveal(start = PathStart.TOP_RIGHT, direction = DrawDirection.LEFT_TO_RIGHT)
-        val warned = renderLineFrame(conflict, debug = null)
+        val warned = renderLineFrame(warnedReveal(), debug = null)
         assertTrue("calibration guard: the warned scene must paint", warned.litPixelsKey().count > 0)
         assertTrue(
             "warnings alone must stay invisible with debug disabled",
-            warned.sameAs(renderLineFrame(conflict, debug = null)),
-        )
-        assertTrue(
-            "warnings must not even color-change pixels (same scene, same anchor)",
-            plain.sameAs(warned),
+            warned.sameAs(renderLineFrame(warnedReveal(), debug = null)),
         )
     }
 
@@ -197,7 +197,7 @@ class DrawDebugOverlayTest {
      */
     @Test
     fun markerArcFractionDrawsMarkersThatMove() {
-        val animation = reveal(direction = DrawDirection.LEFT_TO_RIGHT)
+        val animation = reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT))
         val at25 = renderLineFrame(animation, MorphDebugOptions(markerArcFraction = 0.25f))
         val at75 = renderLineFrame(animation, MorphDebugOptions(markerArcFraction = 0.75f))
         val off = renderLineFrame(animation, MorphDebugOptions())
@@ -224,11 +224,11 @@ class DrawDebugOverlayTest {
     @Test
     fun conflictComboPaintsWarningIndicatorAtTheCorner() {
         val conflict = renderLineFrame(
-            reveal(start = PathStart.TOP_RIGHT, direction = DrawDirection.LEFT_TO_RIGHT),
+            warnedReveal(),
             debug = allToggles,
         )
         val control = renderLineFrame(
-            reveal(start = PathStart.LEFT, direction = DrawDirection.LEFT_TO_RIGHT),
+            reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT)),
             debug = allToggles,
         )
         assertTrue("calibration guard: the conflict scene must paint", conflict.litPixelsKey().count > 0)
@@ -242,12 +242,12 @@ class DrawDebugOverlayTest {
         // Triangulation: the same scene through the direct renderer route reports the
         // warning through the seam AND paints the banner.
         val direct = renderDirect(
-            animation = reveal(start = PathStart.TOP_RIGHT, direction = DrawDirection.LEFT_TO_RIGHT),
+            animation = warnedReveal(),
             debug = allToggles,
         )
         assertTrue(
-            "the conflicting combo must deliver START_OVERRIDES_DIRECTION",
-            DrawResolutionWarning.START_OVERRIDES_DIRECTION in direct.warnings,
+            "OutsideIn must deliver ANCHOR_IGNORED_BY_MODE",
+            DrawResolutionWarning.ANCHOR_IGNORED_BY_MODE in direct.warnings,
         )
         assertTrue(
             "the direct render must paint the banner for its warnings (count=" +
@@ -266,7 +266,7 @@ class DrawDebugOverlayTest {
     @Test
     fun warningBannerPaintsWithAnyDebugOption() {
         val conflict = renderLineFrame(
-            reveal(start = PathStart.TOP_RIGHT, direction = DrawDirection.LEFT_TO_RIGHT),
+            warnedReveal(),
             debug = MorphDebugOptions(showPathNumbers = true),
         )
         assertTrue("calibration guard: the conflict scene must paint", conflict.litPixelsKey().count > 0)

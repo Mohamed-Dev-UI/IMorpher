@@ -3,10 +3,8 @@ package com.imorpher.vectormorph.core.animation
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.gradients.BrushSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.PathStart
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -19,15 +17,14 @@ import org.junit.Test
 class AnimationStableKeyTest {
 
     private fun reveal(
-        direction: DrawDirection = DrawDirection.LEFT_TO_RIGHT,
-        start: PathStart = PathStart.AUTO,
+        anchor: StrokeReveal.StrokeAnchor = StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_LEFT),
         interval: ClosedFloatingPointRange<Float> = 0f..1f,
     ): VectorAnimation = VectorAnimation {
         defaultEasing(LinearEasing)
         allPaths {
-            drawProgress(
-                from = 0f, to = 1f, interval = interval,
-                mode = DrawMode.FORWARD, start = start, direction = direction,
+            draw(
+                StrokeReveal.AlongPath(StrokeReveal.StrokeTravel.Forward, anchor),
+                interval = interval,
             )
         }
     }
@@ -46,12 +43,12 @@ class AnimationStableKeyTest {
     @Test
     fun changedRevealPayloadChangesTheKey() {
         assertNotEquals(
-            reveal(direction = DrawDirection.LEFT_TO_RIGHT).stableKey(),
-            reveal(direction = DrawDirection.RIGHT_TO_LEFT).stableKey(),
+            reveal(anchor = StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.TOP_LEFT)).stableKey(),
+            reveal(anchor = StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.BOTTOM_RIGHT)).stableKey(),
         )
         assertNotEquals(
-            reveal(start = PathStart.AUTO).stableKey(),
-            reveal(start = PathStart.CUSTOM).stableKey(),
+            reveal(anchor = StrokeReveal.StrokeAnchor.Start).stableKey(),
+            reveal(anchor = StrokeReveal.StrokeAnchor.End).stableKey(),
         )
     }
 

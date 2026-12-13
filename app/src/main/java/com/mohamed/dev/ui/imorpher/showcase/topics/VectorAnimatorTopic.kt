@@ -24,13 +24,12 @@ import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.compose.VectorAnimationDefinition
 import com.imorpher.vectormorph.compose.VectorAnimator
 import com.imorpher.vectormorph.core.gradients.BrushSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.FillMode
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.mohamed.dev.ui.imorpher.showcase.ApiSignature
 import com.mohamed.dev.ui.imorpher.showcase.ConfigurationPanel
 import com.mohamed.dev.ui.imorpher.showcase.CopySnippetButton
-import com.mohamed.dev.ui.imorpher.showcase.DrawConflictHint
 import com.mohamed.dev.ui.imorpher.showcase.LabeledSlider
 import com.mohamed.dev.ui.imorpher.showcase.PairSuggestions
 import com.mohamed.dev.ui.imorpher.showcase.PlaygroundControls
@@ -42,8 +41,10 @@ import com.mohamed.dev.ui.imorpher.showcase.ShowcaseOptions
 import com.mohamed.dev.ui.imorpher.showcase.ShowcaseRow
 import com.mohamed.dev.ui.imorpher.showcase.ShowcaseState
 import com.mohamed.dev.ui.imorpher.showcase.SnippetGenerator
+import com.mohamed.dev.ui.imorpher.showcase.StrokeTravelChoice
 import com.mohamed.dev.ui.imorpher.showcase.TintBuilders
 import com.mohamed.dev.ui.imorpher.showcase.TintMode
+import com.mohamed.dev.ui.imorpher.showcase.label
 import com.mohamed.dev.ui.imorpher.showcase.resolveIcon
 import com.mohamed.dev.ui.imorpher.showcase.toAlignment
 import com.mohamed.dev.ui.imorpher.showcase.toConfiguration
@@ -183,35 +184,20 @@ fun StaggerShowcase() {
     }
 }
 
-/** One fill mode chosen per reveal; a dropdown retargets the sweep direction. */
+/** One typed fill reveal chosen live; the effect carries its own axis/angle/feather. */
 @Composable
 fun FillRevealShowcase() {
-    var mode by remember { mutableStateOf(FillMode.RADIAL) }
-    var direction by remember { mutableStateOf(DrawDirection.LEFT_TO_RIGHT) }
-    val animation = remember(mode, direction) {
+    var fillEffect by remember { mutableStateOf<FillReveal>(FillReveal.Radial) }
+    val animation = remember(fillEffect) {
         VectorAnimationSpec {
-            allPaths {
-                fill(
-                    mode = mode,
-                    // FADE ignores direction; clockwise angles are sweep-only; every other
-                    // mode takes the edge/corner directions.
-                    direction = when {
-                        mode == FillMode.FADE -> null
-                        mode == FillMode.SWEEP && direction.isClockwiseStyle() ->
-                            direction
-                        mode == FillMode.SWEEP -> DrawDirection.CLOCKWISE
-                        direction.isClockwiseStyle() -> DrawDirection.AUTO
-                        else -> direction
-                    },
-                )
-            }
+            allPaths { fill(fillEffect) }
         }
     }
     // The playhead must actually move: VectorAnimator is a fully manual driver, so a
     // constant progress = 1f shows one static frame.
     val coroutineScope = rememberCoroutineScope()
     val playhead = remember { Animatable(0f) }
-    LaunchedEffect(mode, direction) {
+    LaunchedEffect(fillEffect) {
         playhead.snapTo(0f)
         playhead.animateTo(1f, tween(1600))
     }
@@ -219,7 +205,7 @@ fun FillRevealShowcase() {
         ShowcaseCardHeader(
             number = "03",
             title = "Fill reveal modes",
-            description = "Every fill mode plus a travel direction over one chosen pair.",
+            description = "Each typed fill reveal over one chosen pair: fade, radial, linear, sweep, traversal.",
         )
         ShowcaseRow(
             preview = {
@@ -240,40 +226,14 @@ fun FillRevealShowcase() {
             },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FillMode.entries.forEach { option ->
-                        Button(onClick = { mode = option }) {
-                            Text(
-                                option.name.lowercase().replaceFirstChar { it.titlecase() },
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
                 ShowcaseDropdown(
-                    "Direction",
-                    listOf(
-                        DrawDirection.AUTO,
-                        DrawDirection.LEFT_TO_RIGHT,
-                        DrawDirection.RIGHT_TO_LEFT,
-                        DrawDirection.TOP_TO_BOTTOM,
-                        DrawDirection.BOTTOM_TO_TOP,
-                        DrawDirection.CLOCKWISE,
-                        DrawDirection.COUNTER_CLOCKWISE,
-                    ),
-                    direction,
-                ) { direction = it }
-                // Live spelling of the same clamps fill() above applies, so the remap is
-                // never silent in the UI.
-                val applied = when {
-                    mode == FillMode.FADE -> "not used (FADE covers the whole path)"
-                    mode == FillMode.SWEEP && direction.isClockwiseStyle() -> direction.name
-                    mode == FillMode.SWEEP -> "${DrawDirection.CLOCKWISE.name} (SWEEP is clockwise-only)"
-                    direction.isClockwiseStyle() -> "AUTO (${mode.name} takes edge/corner directions)"
-                    else -> direction.name
-                }
+                    "Fill reveal",
+                    ShowcaseOptions.fillReveals,
+                    fillEffect,
+                    optionLabel = { it.label() },
+                ) { fillEffect = it }
                 Text(
-                    "Direction applied: $applied",
+                    "The effect owns its axis, start angle, and feather; no separate direction knob exists.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -285,12 +245,9 @@ fun FillRevealShowcase() {
                 }) { Text("Replay") }
             }
         }
-        ApiSignature("VectorAnimator(definition, progress) + fill(mode, direction)")
+        ApiSignature("VectorAnimator(definition, progress) + fill(FillReveal.Linear(axis, feather))")
     }
 }
-
-private fun DrawDirection.isClockwiseStyle(): Boolean =
-    this == DrawDirection.CLOCKWISE || this == DrawDirection.COUNTER_CLOCKWISE
 
 /** gradient()/strokeGradient() endpoints: fill and stroke paints move between brushes. */
 @Composable
@@ -414,7 +371,7 @@ fun VectorAnimatorPlayground(state: ShowcaseState) {
     var progress by remember { mutableFloatStateOf(0f) }
     val animation = remember(
         state.startScale, state.endScale, state.startRotation, state.endRotation,
-        state.drawMode, state.drawDirection, state.pathStart, state.staggerDelay,
+        state.strokeTravelChoice, state.strokeAnchor, state.staggerDelay,
         state.staggerOrder, state.primary, state.secondary, state.revealEnabled, state.colorEnabled,
     ) {
         VectorAnimationSpec {
@@ -422,12 +379,7 @@ fun VectorAnimatorPlayground(state: ShowcaseState) {
             at(1f) { scale = state.endScale; rotation = state.endRotation }
             if (state.revealEnabled) {
                 allPaths {
-                    strokeReveal(
-                        start = state.pathStart,
-                        direction = state.drawDirection,
-                        interval = 0f..0.75f,
-                        mode = state.drawMode,
-                    )
+                    draw(state.strokeReveal(), interval = 0f..0.75f)
                 }
             }
             if (state.colorEnabled) {
@@ -490,24 +442,20 @@ fun VectorAnimatorPlayground(state: ShowcaseState) {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ShowcaseDropdown(
-                    "Mode",
-                    ShowcaseOptions.drawModes,
-                    state.drawMode
-                ) { state.drawMode = it }
-                ShowcaseDropdown(
-                    "Start",
-                    ShowcaseOptions.pathStarts,
-                    state.pathStart
-                ) { state.pathStart = it }
+                    "Travel",
+                    ShowcaseOptions.strokeTravelChoices,
+                    state.strokeTravelChoice,
+                    optionLabel = { it.label },
+                ) { state.strokeTravelChoice = it }
+                if (state.strokeTravelChoice != StrokeTravelChoice.OUTSIDE_IN) {
+                    ShowcaseDropdown(
+                        "Anchor",
+                        ShowcaseOptions.strokeAnchors,
+                        state.strokeAnchor,
+                        optionLabel = { it.label() },
+                    ) { state.strokeAnchor = it }
+                }
             }
-            ShowcaseDropdown(
-                "Direction",
-                ShowcaseOptions.drawDirections,
-                state.drawDirection
-            ) { state.drawDirection = it }
-            // Conflicts between the Mode/Start/Direction pickers above resolve into the
-            // state's warnings and surface here while they disagree.
-            DrawConflictHint(state)
             LabeledSlider("Start scale", state.startScale, 0.2f..1.5f, "×") {
                 state.startScale = it
             }

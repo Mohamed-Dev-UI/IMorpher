@@ -1,16 +1,10 @@
 package com.imorpher.vectormorph.core.validation
 
-import com.imorpher.vectormorph.core.animation.DrawConfig
-import com.imorpher.vectormorph.core.animation.FillRevealConfig
-import com.imorpher.vectormorph.core.animation.PropKey
 import com.imorpher.vectormorph.core.animation.VectorAnimation
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.model.StartPointStrategy
 import com.imorpher.vectormorph.core.model.config.PaintOrder
@@ -70,9 +64,6 @@ object MorphValidator {
         val geometry = config.geometry
         val ordering = config.ordering
 
-        // (prop, reveal) pairs the evaluator will consume — payload shapes only, no vectors.
-        val reveals = animation?.tracks?.flatMap { track -> track.segments.map { track.prop to it.reveal } }.orEmpty()
-
         // Morph alignment data has exactly one consumer: StartPointStrategy.CUSTOM.
         if (pairing.customStartAlignments.isNotEmpty() && pairing.startPoint != StartPointStrategy.CUSTOM) {
             issues.add(
@@ -105,14 +96,8 @@ object MorphValidator {
             )
         }
 
-        val needsCustomStrokeGeometry = reveals.any { (prop, reveal) ->
-            prop === PropKey.DRAW_PROGRESS && reveal is DrawConfig &&
-                (reveal.mode == DrawMode.CUSTOM || reveal.direction == DrawDirection.CUSTOM)
-        }
-        val needsCustomFillGeometry = reveals.any { (prop, reveal) ->
-            prop === PropKey.FILL_PROGRESS && reveal is FillRevealConfig &&
-                reveal.fillDirection == DrawDirection.CUSTOM
-        }
+        val needsCustomStrokeGeometry = false
+        val needsCustomFillGeometry = false
         val needsCustomMissingPath = pairing.missingPath == MissingPathBehavior.CUSTOM &&
             pairing.fallback != FallbackStrategy.CROSSFADE &&
             pairing.fallback != FallbackStrategy.SCALE_CROSSFADE

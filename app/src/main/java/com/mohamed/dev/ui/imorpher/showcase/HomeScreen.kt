@@ -47,7 +47,9 @@ import com.imorpher.vectormorph.compose.MorphVector
 import com.imorpher.vectormorph.compose.VectorAnimationDefinition
 import com.imorpher.vectormorph.compose.VectorAnimator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
+import com.imorpher.vectormorph.core.model.effect.ClipAxis
+import com.imorpher.vectormorph.core.model.effect.ClipReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -234,7 +236,15 @@ private fun DrawIconHomePreview() {
     }
     val animation = remember {
         VectorAnimationSpec {
-            allPaths { strokeReveal(interval = 0f..1f) }
+            allPaths {
+                strokeReveal(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
+                    interval = 0f..1f,
+                )
+            }
         }
     }
     key(replayKey) {
@@ -307,7 +317,7 @@ private fun DiagnosticsHomePreview() {
     }
     val animation = remember {
         VectorAnimationSpec {
-            clipReveal(from = 0f, to = 1f, direction = DrawDirection.LEFT_TO_RIGHT)
+            clipReveal(ClipReveal(ClipAxis.LEFT_TO_RIGHT), from = 0f, to = 1f)
         }
     }
     key(replayKey) {

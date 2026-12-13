@@ -2,6 +2,7 @@ package com.imorpher.vectormorph.core.animation
 
 import androidx.compose.ui.graphics.Brush
 import com.imorpher.vectormorph.core.gradients.BrushSpec
+import com.imorpher.vectormorph.core.model.effect.MorphEffect
 
 /**
  * Scalar properties that can be animated per target (vector, group or path).
@@ -101,11 +102,14 @@ class VectorAnimation internal constructor(
         /** Easing applied to the local progress between [start] and [end]. */
         val easing: androidx.compose.animation.core.Easing,
         /**
-         * Typed reveal payload for the property this track drives: a stroke draw carries
-         * [DrawConfig], a fill reveal [FillRevealConfig] and a clip reveal
-         * [ClipRevealConfig] (null for non-reveal or keyframe-only segments).
+         * Typed effect payload for the property this track drives: a stroke draw carries a
+         * [com.imorpher.vectormorph.core.model.effect.StrokeReveal], a fill reveal a
+         * [com.imorpher.vectormorph.core.model.effect.FillReveal], a clip reveal a
+         * [com.imorpher.vectormorph.core.model.effect.ClipReveal] (null for non-reveal or
+         * keyframe-only segments). The segment is the single home for the interval; the
+         * effect carries only its visual configuration.
          */
-        val reveal: Reveal? = null,
+        val reveal: com.imorpher.vectormorph.core.model.effect.MorphEffect? = null,
     )
 
     /** One interval of a brush track: [from]→[to] paint interpolation. */
@@ -143,41 +147,12 @@ class VectorAnimation internal constructor(
     )
 
     /**
-     * Typed reveal payload carried by a [Segment]: each reveal property compiles exactly
-     * the variant its renderer consumes, so fill/clip reveals no longer drag the stroke
-     * fields they never use (plan C6).
+     * Every typed effect declared on a [property] track that applies to the pair identity
+     * (names at [occurrence], indices, or group membership). Tracks are scanned in reverse
+     * declaration order, so the first element is the winner under the historical
+     * last-declaration-wins rule; [AnimationTarget.Vector] tracks never match a path.
      */
-    sealed interface Reveal
-
-    /** Stroke reveal configuration: mode/start/direction, consumed by the pen-drawing passes. */
-    class DrawConfig(
-        val mode: com.imorpher.vectormorph.core.model.DrawMode = com.imorpher.vectormorph.core.model.DrawMode.FORWARD,
-        val start: com.imorpher.vectormorph.core.model.PathStart = com.imorpher.vectormorph.core.model.PathStart.AUTO,
-        val direction: com.imorpher.vectormorph.core.model.DrawDirection = com.imorpher.vectormorph.core.model.DrawDirection.AUTO,
-    ) : Reveal
-
-    /**
-     * Fill reveal configuration: the fill sweep's mode and travel direction. No stroke
-     * fields — a fill is never anchored by a start point nor drawn as a stroke.
-     */
-    class FillRevealConfig(
-        val fillMode: com.imorpher.vectormorph.core.model.FillMode?,
-        val fillDirection: com.imorpher.vectormorph.core.model.DrawDirection?,
-    ) : Reveal
-
-    /** Clip reveal configuration: the moving edge that reveals inherited clipping geometry. */
-    class ClipRevealConfig(
-        val direction: com.imorpher.vectormorph.core.model.DrawDirection,
-    ) : Reveal
-
-    /**
-     * Returns the stroke reveal configuration ([DrawConfig]) of the last matching reveal
-     * track. Track search: tracks reversed, per track the last segment carrying a
-     * [DrawConfig] reveal, the track must target [property] and must match the pair
-     * identity (names at [occurrence], indices, or group membership) — the first track
-     * passing all three checks wins (never a [AnimationTarget.Vector] track).
-     */
-    fun strokeRevealFor(
+    fun revealsFor(
         fromName: String?,
         toName: String?,
         fromIndex: Int,
@@ -185,40 +160,10 @@ class VectorAnimation internal constructor(
         property: PropKey = PropKey.DRAW_PROGRESS,
         fromGroups: List<String> = emptyList(),
         toGroups: List<String> = emptyList(),
-    ): DrawConfig? = revealConfigFor(property, fromName, toName, fromIndex, fromGroups, toGroups)
-
-    /**
-     * Returns the fill reveal configuration ([FillRevealConfig]) of the last matching
-     * fill track; identical track-search semantics to [strokeRevealFor] but resolving a
-     * [FillRevealConfig] reveal (and defaulting to [PropKey.FILL_PROGRESS]).
-     */
-    fun fillRevealFor(
-        fromName: String?,
-        toName: String?,
-        fromIndex: Int,
-        toIndex: Int,
-        property: PropKey = PropKey.FILL_PROGRESS,
-        fromGroups: List<String> = emptyList(),
-        toGroups: List<String> = emptyList(),
-    ): FillRevealConfig? = revealConfigFor(property, fromName, toName, fromIndex, fromGroups, toGroups)
-
-    /**
-     * Shared reversed-track scan behind the typed reveal lookups: the LAST segment of
-     * each track (reversed) carrying the requested reveal kind must exist and the track
-     * must target [property] and match the pair identity — the first track passing all
-     * three checks wins.
-     */
-    private inline fun <reified R : Reveal> revealConfigFor(
-        property: PropKey,
-        fromName: String?,
-        toName: String?,
-        fromIndex: Int,
-        fromGroups: List<String>,
-        toGroups: List<String>,
-    ): R? = tracks.asReversed().firstNotNullOfOrNull { track ->
-        val reveal = track.segments.asReversed().firstNotNullOfOrNull { it.reveal as? R }
-            ?: return@firstNotNullOfOrNull null
-        if (track.prop != property) return@firstNotNullOfOrNull null
+    ): List<MorphEffect> = tracks.asReversed().mapNotNull { track ->
+        if (track.prop != property) return@mapNotNull null
+        val reveal = track.segments.asReversed().firstNotNullOfOrNull { it.reveal }
+            ?: return@mapNotNull null
         val matches = when (val target = track.target) {
             AnimationTarget.Vector -> false
             AnimationTarget.AllPaths -> true
@@ -234,30 +179,13 @@ class VectorAnimation internal constructor(
     }
 
     /**
-     * @deprecated Reveals are typed per property ([strokeRevealFor], [fillRevealFor],
-     * [ClipRevealConfig]): as of the typed split this shim returns the matching STROKE
-     * segment's [DrawConfig] only for [PropKey.DRAW_PROGRESS] (via `reveal as? DrawConfig`)
-     * and null for every other property — fill and clip reveals are no longer
-     * [DrawConfig]s by design.
+     * Typed effects declared on the exact [target] track for [property], in declaration
+     * order. Used by plan-time capability resolution, which needs every scoped effect
+     * rather than the renderer's last-wins winner.
      */
-    @Deprecated(
-        "Reveals are typed per property; this shim resolves only stroke (DRAW_PROGRESS) reveals " +
-            "and returns null for fill/clip. " +
-            "Use strokeRevealFor, fillRevealFor, or read Segment.reveal directly.",
-    )
-    fun drawConfigFor(
-        fromName: String?,
-        toName: String?,
-        fromIndex: Int,
-        toIndex: Int,
-        property: PropKey = PropKey.DRAW_PROGRESS,
-        fromGroups: List<String> = emptyList(),
-        toGroups: List<String> = emptyList(),
-    ): DrawConfig? = if (property == PropKey.DRAW_PROGRESS) {
-        strokeRevealFor(fromName, toName, fromIndex, toIndex, property, fromGroups, toGroups)
-    } else {
-        null
-    }
+    fun revealsFor(target: AnimationTarget, property: PropKey): List<MorphEffect> =
+        tracks.filter { it.target == target && it.prop == property }
+            .flatMap { track -> track.segments.mapNotNull { it.reveal } }
 
     /**
      * True when [actual] (a compiled, disambiguated path name) matches [requested] at
@@ -270,28 +198,19 @@ class VectorAnimation internal constructor(
     }
 }
 
-/** Package-level shorthand for [VectorAnimation.Reveal] (typed reveal payload). */
-typealias Reveal = VectorAnimation.Reveal
-
-/** Package-level shorthand for [VectorAnimation.DrawConfig] (stroke reveal). */
-typealias DrawConfig = VectorAnimation.DrawConfig
-
-/** Package-level shorthand for [VectorAnimation.FillRevealConfig] (fill reveal). */
-typealias FillRevealConfig = VectorAnimation.FillRevealConfig
-
-/** Package-level shorthand for [VectorAnimation.ClipRevealConfig] (clip reveal). */
-typealias ClipRevealConfig = VectorAnimation.ClipRevealConfig
+/** Package-level shorthand for a timeline effect payload. */
+typealias VectorAnimationEffect = com.imorpher.vectormorph.core.model.effect.MorphEffect
 
 /** Scratch evaluation buffers, reused across frames (no per-frame allocation of the arrays). */
 class PathFrameValues {
     /** Reused scalar overrides, indexed by [PropKey]. NaN means use the vector's own value. */
     val props = FloatArray(PropKey.COUNT) { Float.NaN }
-    /** Active stroke reveal from the pair's active DRAW_PROGRESS segment. */
-    var strokeReveal: VectorAnimation.DrawConfig? = null
-    /** Active fill reveal from the pair's active FILL_PROGRESS segment. */
-    var fillReveal: VectorAnimation.FillRevealConfig? = null
-    /** Active clip reveal from the pair's active CLIP_PROGRESS segment. */
-    var clipReveal: VectorAnimation.ClipRevealConfig? = null
+    /** Active stroke effect from the pair's active DRAW_PROGRESS segment. */
+    var strokeReveal: com.imorpher.vectormorph.core.model.effect.StrokeReveal? = null
+    /** Active fill effect from the pair's active FILL_PROGRESS segment. */
+    var fillReveal: com.imorpher.vectormorph.core.model.effect.FillReveal? = null
+    /** Active clip effect from the pair's active CLIP_PROGRESS segment. */
+    var clipReveal: com.imorpher.vectormorph.core.model.effect.ClipReveal? = null
     /** Shared named-group bounds in viewport coordinates, set for group transform tracks. */
     val groupBounds = FloatArray(4) { Float.NaN }
     /** Transient custom callback result, replaced on each renderer pass. */

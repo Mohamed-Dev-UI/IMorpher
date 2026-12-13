@@ -4,12 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.vector.PathNode
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
-import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.PathStart
-import com.imorpher.vectormorph.core.model.StartPointStrategy
-import com.imorpher.vectormorph.core.model.config.PairingConfig
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -20,18 +15,17 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Application probe for a custom pen anchor: [PairingConfig.customStartAlignments] is the one
- * start-fraction map left in the composed configuration. The old `customDrawAnchors` /
- * `customStartOffsets` split is gone; a `PathStart.CUSTOM` reveal resolves its anchor from the
- * alignment map until pen anchors move fully into `StrokeReveal.AlongPath` (Task 6).
+ * Application probe for a custom pen anchor now carried by the effect itself:
+ * [StrokeReveal.StrokeAnchor.Custom] names the normalized arc fraction directly, so no
+ * configuration alignment map participates in stroke reveals.
  *
- * The fixture is an open chevron, so `StartPointStrategy.CUSTOM` performs no geometry rotation:
- * the pixels show the pen anchor alone.
+ * The fixture is an open chevron, so geometry alignment cannot contribute pixels: the
+ * anchor comes from the effect alone.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
-class DrawAnchorMapApplicationTest {
+class DrawEffectAnchorApplicationTest {
 
     private lateinit var harness: RenderProbeHarness
 
@@ -63,30 +57,27 @@ class DrawAnchorMapApplicationTest {
     }
 
     @Test
-    fun customStartAlignmentAnchorsThePen() {
+    fun customAnchorOnTheEffectAnchorsThePen() {
         val frame = harness.renderMorph(
             chevronFrom, chevronTo, progress = 0.25f,
-            configuration = MorphConfiguration(
-                pairing = PairingConfig(
-                    startPoint = StartPointStrategy.CUSTOM,
-                    customStartAlignments = mapOf("p" to 0.75f),
-                ),
-            ),
-            animation = customStartDrawAnimation(),
+            animation = customAnchorDrawAnimation(),
         )
-        assertLitRegion(frame, "customStartAlignments=0.75 must paint the bottom-right tail")
+        assertLitRegion(frame, "StrokeAnchor.Custom(0.75) must paint the bottom-right tail")
     }
 
     // ------------------------------------------------------------------ harness
 
-    /** The reveal animation the probe uses: FORWARD draw with `PathStart.CUSTOM`. */
-    private fun customStartDrawAnimation(): VectorAnimationSpec =
+    /** The reveal animation the probe uses: forward draw from an explicit arc fraction. */
+    private fun customAnchorDrawAnimation(): VectorAnimationSpec =
         VectorAnimationSpec {
             defaultEasing(LinearEasing)
             allPaths {
-                drawProgress(
-                    from = 0f, to = 1f, interval = 0f..1f,
-                    mode = DrawMode.FORWARD, start = PathStart.CUSTOM, direction = DrawDirection.AUTO,
+                draw(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Custom(0.75f),
+                    ),
+                    interval = 0f..1f,
                 )
             }
         }

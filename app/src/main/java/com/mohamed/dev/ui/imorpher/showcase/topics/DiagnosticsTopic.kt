@@ -25,8 +25,7 @@ import com.imorpher.vectormorph.compose.DrawIcon
 import com.imorpher.vectormorph.compose.MorphCaches
 import com.imorpher.vectormorph.core.animation.CustomVectorPathOverrides
 import com.imorpher.vectormorph.core.geometry.sliceArcFraction
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.mohamed.dev.ui.imorpher.showcase.ApiSignature
 import com.mohamed.dev.ui.imorpher.showcase.CodecResultUi
 import com.mohamed.dev.ui.imorpher.showcase.DiagnosticsEngine
@@ -203,7 +202,15 @@ fun CodecShowcase() {
         VectorAnimationSpec {
             at(0f) { alpha = 0.4f; scale = 0.9f }
             at(1f) { alpha = 1f; scale = 1f }
-            allPaths { strokeReveal(interval = 0.05f..0.9f) }
+            allPaths {
+                strokeReveal(
+                    StrokeReveal.AlongPath(
+                        StrokeReveal.StrokeTravel.Forward,
+                        StrokeReveal.StrokeAnchor.Start,
+                    ),
+                    interval = 0.05f..0.9f,
+                )
+            }
         }
     }
     LaunchedEffect(animation) {
@@ -268,7 +275,7 @@ fun CustomAnimationShowcase() {
     var replayKey by remember { mutableIntStateOf(0) }
     val animation = remember {
         VectorAnimationSpec {
-            allPaths { strokeReveal(mode = DrawMode.CUSTOM) }
+            allPaths { drawProgress(from = 0f, to = 1f, interval = 0f..1f) }
             customAnimation { path ->
                 val shape = path.to ?: path.from
                 val visible = shape?.contours?.mapIndexed { index, contour ->
@@ -310,7 +317,7 @@ fun CustomAnimationShowcase() {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Shrinking-pen stroke reveal", fontWeight = FontWeight.SemiBold)
                 Text(
-                    "strokeReveal(mode = CUSTOM) plus sliceArcFraction(0f, drawProgress) per contour",
+                    "customAnimation { sliceArcFraction(0f, drawProgress) per contour }",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(onClick = { replayKey++ }) { Text("Replay") }

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -310,7 +311,8 @@ class ShowcaseNavigationTest {
     fun drawIconPlaygroundRendersControls() {
         renderShowcase(TopicId.DRAW_ICON, "draw-icon-playground")
         assertReachable(hasText("Stroke width", substring = true), "stroke width control")
-        assertReachable(hasText("Mode:", substring = true), "draw mode control")
+        assertReachable(hasText("Travel:", substring = true), "stroke travel control")
+        assertReachable(hasText("Anchor:", substring = true), "stroke anchor control")
     }
 
     @Test
@@ -351,9 +353,13 @@ class ShowcaseNavigationTest {
     }
 
     @Test
-    fun fillModesShowcasePicksAFillMode() {
+    fun fillModesShowcasePicksAFillReveal() {
         renderShowcase(TopicId.VECTOR_ANIMATOR, "vector-animator-fill")
-        clickFirstText("Sweep")
+        clickFirstText("Fill reveal:")
+        // The dropdown is a popup: its items live in a second semantics root, so the
+        // shared on-screen scroll helper cannot drive it.
+        composeRule.onNodeWithText("Sweep clockwise").performClick()
+        composeRule.waitForIdle()
         assertReachable(hasContentDescription("Fill reveal icon"), "fill-mode preview")
     }
 

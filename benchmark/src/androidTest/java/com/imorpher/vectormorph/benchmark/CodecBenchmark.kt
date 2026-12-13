@@ -7,9 +7,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.imorpher.vectormorph.core.animation.VectorAnimation
 import com.imorpher.vectormorph.core.animation.VectorAnimationCodec
 import com.imorpher.vectormorph.core.gradients.BrushSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
-import com.imorpher.vectormorph.core.model.FillMode
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,8 +37,13 @@ class CodecBenchmark {
             fillColor = Color(0xFF00C853)
         }
         path("frame") {
-            drawProgress(mode = DrawMode.FORWARD, direction = DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT)
-            fill(mode = FillMode.DIRECTIONAL, interval = 0.3f..1f)
+            draw(
+                StrokeReveal.AlongPath(
+                    StrokeReveal.StrokeTravel.Forward,
+                    StrokeReveal.StrokeAnchor.Start,
+                ),
+            )
+            fill(FillReveal.Linear(FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT), interval = 0.3f..1f)
             gradient(
                 from = BrushSpec.Solid(Color(0xFF536DFE)),
                 to = BrushSpec.Linear(

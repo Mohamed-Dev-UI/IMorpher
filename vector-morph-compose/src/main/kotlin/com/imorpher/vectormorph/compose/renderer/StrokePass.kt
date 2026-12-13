@@ -6,7 +6,6 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.imorpher.vectormorph.core.animation.PathFrameValues
-import com.imorpher.vectormorph.core.animation.VectorAnimation
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.interpolation.GeometryInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
@@ -16,6 +15,7 @@ import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.ContourPairPlan
 import com.imorpher.vectormorph.core.plan.PathPairPlan
 import com.imorpher.vectormorph.core.reveal.DirectionMath
@@ -107,7 +107,7 @@ internal class StrokePass(
         strokeWidth: Float,
         strokeWidthScale: Float? = null,
         props: PathFrameValues,
-        drawCfg: VectorAnimation.DrawConfig?,
+        drawCfg: StrokeReveal?,
         clipContours: List<ContourData>,
         clipProgress: Float,
         clipDirection: DrawDirection,
@@ -138,9 +138,10 @@ internal class StrokePass(
             }
             return
         }
-        val mode = drawCfg?.mode ?: DrawMode.FORWARD
-        val start = drawCfg?.start ?: PathStart.AUTO
-        val direction = drawCfg?.direction ?: DrawDirection.AUTO
+        val mode = drawCfg.strokeMode
+        val start = drawCfg.strokeStart
+        val direction = drawCfg.strokeDirection
+        val resolvedCustomStart = drawCfg.customAnchorFraction ?: customStart
         val contourPairs = pair.contourPairs
         for (ci in contourPairs.indices) {
             val cp = contourPairs[ci]
@@ -157,7 +158,7 @@ internal class StrokePass(
                     val strokeGeometry = if (cp.from.closed && shouldReverseWinding(cp.from.windingSign, direction))
                         morphOf(pair.index, ci, cp, morphT, true) else path
                     val revealed = buildRevealedStrokePath(
-                        strokeGeometry, drawProgress, mode, start, direction, cp, customStart,
+                        strokeGeometry, drawProgress, mode, start, direction, cp, resolvedCustomStart,
                         timing, ci, pair.contourPairs.size, max(f.totalLength, t.totalLength),
                         closed = cp.from.closed && cp.to.closed,
                         honorDirection = honorDirection,
@@ -222,7 +223,7 @@ internal class StrokePass(
         result: GradientInterpolator.Result,
         alpha: Float,
         drawProgress: Float,
-        drawCfg: VectorAnimation.DrawConfig?,
+        drawCfg: StrokeReveal?,
         clipProgress: Float,
         clipDirection: DrawDirection,
         customStart: Float,
@@ -231,8 +232,9 @@ internal class StrokePass(
         anchorCollector: ((anchorX: Float, anchorY: Float, travelLength: Float) -> Unit)?,
         warnings: (List<DrawResolutionWarning>) -> Unit,
     ) {
-        val strokeMode = drawCfg?.mode ?: DrawMode.FORWARD
-        val strokeDirection = drawCfg?.direction ?: DrawDirection.AUTO
+        val strokeMode = drawCfg.strokeMode
+        val strokeDirection = drawCfg.strokeDirection
+        val resolvedCustomStart = drawCfg.customAnchorFraction ?: customStart
         // Width/style/alpha are side constants: build the Stroke once, not per contour.
         if (result is GradientInterpolator.Result.None || side.strokeWidth <= 0f) return
         val style = Stroke(
@@ -259,10 +261,10 @@ internal class StrokePass(
                     strokeSource,
                     drawProgress,
                     strokeMode,
-                    drawCfg?.start ?: PathStart.AUTO,
+                    drawCfg.strokeStart,
                     strokeDirection,
                     null,
-                    customStart,
+                    resolvedCustomStart,
                     timing,
                     contourIndex,
                     side.contours.size,
@@ -566,7 +568,7 @@ internal class StrokePass(
         strokeWidth: Float,
         side: PreparedPath,
         reveal: Boolean,
-        drawCfg: VectorAnimation.DrawConfig?,
+        drawCfg: StrokeReveal?,
         drawProgress: Float,
         customStart: Float,
         timing: TimingMode,
@@ -580,12 +582,13 @@ internal class StrokePass(
             join = side.strokeLineJoin,
             miter = side.strokeLineMiter,
         )
-        val direction = drawCfg?.direction ?: DrawDirection.AUTO
+        val direction = drawCfg.strokeDirection
+        val resolvedCustomStart = drawCfg.customAnchorFraction ?: customStart
         for (contour in contours) {
             val path = pathOf(contour)
             val shown = if (!reveal) path else buildRevealedStrokePath(
-                path, drawProgress, drawCfg?.mode ?: DrawMode.FORWARD, drawCfg?.start ?: PathStart.AUTO,
-                direction, null, customStart, timing,
+                path, drawProgress, drawCfg.strokeMode, drawCfg.strokeStart,
+                direction, null, resolvedCustomStart, timing,
                 warnings = warnings,
                 honorDirection = honorDirection,
                 anchorCollector = anchorCollector,

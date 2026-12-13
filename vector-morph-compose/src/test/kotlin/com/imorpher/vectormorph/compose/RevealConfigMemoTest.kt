@@ -16,10 +16,10 @@ import com.imorpher.vectormorph.core.animation.EvaluatedFrame
 import com.imorpher.vectormorph.core.animation.TimelineEvaluator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.config.customNames
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.plan.MorphPlan
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import com.imorpher.vectormorph.compose.renderer.MorphRenderer
@@ -79,10 +79,10 @@ class RevealConfigMemoTest {
         return Scene(plan, EvaluatedFrame(plan))
     }
 
-    private fun directionalFill(pathName: String, direction: DrawDirection): VectorAnimationSpec =
+    private fun directionalFill(pathName: String, axis: FillAxis): VectorAnimationSpec =
         VectorAnimationSpec {
             defaultEasing(LinearEasing)
-            path(pathName) { fill(mode = FillMode.DIRECTIONAL, direction = direction) }
+            path(pathName) { fill(FillReveal.Linear(axis), interval = 0f..1f) }
         }
 
     /**
@@ -128,13 +128,13 @@ class RevealConfigMemoTest {
         val renderer = MorphRenderer()
 
         val leftToRight = renderFrame(
-            renderer, scene, directionalFill("shape", DrawDirection.LEFT_TO_RIGHT),
+            renderer, scene, directionalFill("shape", FillAxis.LEFT_TO_RIGHT),
         )
         val rightToLeft = renderFrame(
-            renderer, scene, directionalFill("shape", DrawDirection.RIGHT_TO_LEFT),
+            renderer, scene, directionalFill("shape", FillAxis.RIGHT_TO_LEFT),
         )
         val leftToRightAgain = renderFrame(
-            renderer, scene, directionalFill("shape", DrawDirection.LEFT_TO_RIGHT),
+            renderer, scene, directionalFill("shape", FillAxis.LEFT_TO_RIGHT),
         )
 
         assertTrue("fixture must paint pixels", BitmapAsserts.paintedCount(leftToRight) > 0)
@@ -160,10 +160,10 @@ class RevealConfigMemoTest {
         // Revealing the left square keeps its left half; revealing the right square keeps
         // its right half. A pair-index mix-up in the memo would flip these centroids.
         val leftRevealed = renderFrame(
-            renderer, scene, directionalFill("left", DrawDirection.LEFT_TO_RIGHT),
+            renderer, scene, directionalFill("left", FillAxis.LEFT_TO_RIGHT),
         )
         val rightRevealed = renderFrame(
-            renderer, scene, directionalFill("right", DrawDirection.RIGHT_TO_LEFT),
+            renderer, scene, directionalFill("right", FillAxis.RIGHT_TO_LEFT),
         )
 
         val leftCentroid = leftRevealed.litCentroidX()
@@ -186,7 +186,7 @@ class RevealConfigMemoTest {
             icon("from-plain", "alpha", 4f, 20f),
             icon("to-plain", "alpha", 4f, 20f),
         )
-        val animation = directionalFill("shape", DrawDirection.LEFT_TO_RIGHT)
+        val animation = directionalFill("shape", FillAxis.LEFT_TO_RIGHT)
         val renderer = MorphRenderer()
 
         val revealed = renderFrame(renderer, revealedScene, animation)

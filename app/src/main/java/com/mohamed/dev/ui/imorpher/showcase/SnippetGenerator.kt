@@ -3,22 +3,22 @@ package com.mohamed.dev.ui.imorpher.showcase
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DirectionTraversal
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
 import com.imorpher.vectormorph.core.model.DrawOrderStrategy
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
-import com.imorpher.vectormorph.core.model.MorphDebugOptions
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.StartPointStrategy
-import com.imorpher.vectormorph.core.model.StrokeFillStrategy
 import com.imorpher.vectormorph.core.model.TimingMode
 import com.imorpher.vectormorph.core.model.ViewportNormalization
 import com.imorpher.vectormorph.core.model.FallbackStrategy
+import com.imorpher.vectormorph.core.model.config.DebugConfig
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
+import com.imorpher.vectormorph.core.model.effect.WindingDirection
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -105,9 +105,9 @@ object SnippetGenerator {
             Target.DRAW_ICON -> {
                 lines += "val animation = VectorAnimation {"
                 lines += "    allPaths {"
-                lines += "        strokeReveal("
+                lines += "        draw("
+                lines += "            ${state.strokeReveal().code()},"
                 lines += "            interval = 0f..1f,"
-                drawRevealArgumentLines(state).forEach { lines += "            $it" }
                 lines += "        )"
                 lines += "    }"
                 if (state.staggerDelay > 0f) {
@@ -138,55 +138,89 @@ object SnippetGenerator {
         if (args.size == 1) "MorphConfiguration(${args[0]})" else "MorphConfiguration(\n    ${args.joinToString(",\n    ")},\n)"
     }
 
-    /** One `name = value` string per [MorphConfiguration] field that differs from its default. */
+    /** One `name = value` string per composed sub-config field that differs from its default. */
     private fun ShowcaseState.configurationArgs(): List<String> {
         val args = ArrayList<String>()
-        if (pathMatching != PathMatchingStrategy.AUTO) args += "pathMatching = PathMatchingStrategy.${pathMatching.name}"
-        if (missingPath != MissingPathBehavior.FADE) args += "missingPath = MissingPathBehavior.${missingPath.name}"
-        if (fallback != FallbackStrategy.AUTO) args += "fallback = FallbackStrategy.${fallback.name}"
-        if (timing != TimingMode.BY_PATH_LENGTH) args += "timing = TimingMode.${timing.name}"
-        if (colorSpace != ColorInterpolationSpace.SRGB) args += "colorSpace = ColorInterpolationSpace.${colorSpace.name}"
-        if (keepRenderOrder != true) args += "keepRenderOrder = false"
-        if (startPoint != StartPointStrategy.AUTO) args += "startPoint = StartPointStrategy.${startPoint.name}"
-        if (pathDirection != PathDirectionStrategy.AUTO) args += "pathDirection = PathDirectionStrategy.${pathDirection.name}"
-        if (directionTraversal != DirectionTraversal.HONOR_DIRECTION) {
-            args += "directionTraversal = DirectionTraversal.${directionTraversal.name}"
+
+        val pairing = ArrayList<String>()
+        if (pathMatching != PathMatchingStrategy.AUTO) {
+            pairing += "pathMatching = PathMatchingStrategy.${pathMatching.name}"
         }
-        if (drawOrder != DrawOrderStrategy.AUTO) args += "drawOrder = DrawOrderStrategy.${drawOrder.name}"
-        if (customDrawOrderNames.isNotEmpty()) {
-            args += "customDrawOrder = listOf(${customDrawOrderNames.joinToString(", ") { "\"$it\"" }})"
+        if (missingPath != MissingPathBehavior.FADE) {
+            pairing += "missingPath = MissingPathBehavior.${missingPath.name}"
         }
-        if (strokeFill != StrokeFillStrategy.AUTO) args += "strokeFill = StrokeFillStrategy.${strokeFill.name}"
-        if (staggerDelay != 0f) args += "staggerDelay = ${f(staggerDelay)}"
-        if (staggerOrder != DrawOrderStrategy.AUTO) args += "staggerOrder = DrawOrderStrategy.${staggerOrder.name}"
+        if (fallback != FallbackStrategy.AUTO) pairing += "fallback = FallbackStrategy.${fallback.name}"
+        if (startPoint != StartPointStrategy.AUTO) {
+            pairing += "startPoint = StartPointStrategy.${startPoint.name}"
+        }
+        if (pathDirection != PathDirectionStrategy.AUTO) {
+            pairing += "pathDirection = PathDirectionStrategy.${pathDirection.name}"
+        }
         if (customMappings.isNotEmpty()) {
-            args += "customMappings = listOf(${customMappings.joinToString(", ") {
+            pairing += "customMappings = listOf(${customMappings.joinToString(", ") {
                 "PathMapping(source = \"${it.source}\", target = \"${it.target}\")"
             }})"
         }
         if (customAnchors.isNotEmpty()) {
-            args += "customDrawAnchors = mapOf(${customAnchors.joinToString(", ") {
+            pairing += "customStartAlignments = mapOf(${customAnchors.joinToString(", ") {
                 "\"${it.pathName}\" to ${f(it.fraction)}"
             }})"
         }
-        if (fillMode != FillMode.DIRECTIONAL) args += "defaultFillMode = FillMode.${fillMode.name}"
-        if (defaultFillDirection != DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT) {
-            args += "defaultFillDirection = DrawDirection.${defaultFillDirection.name}"
+        if (pairing.isNotEmpty()) args += "pairing = PairingConfig(${pairing.joinToString(", ")})"
+
+        val geometry = ArrayList<String>()
+        segmentBudget?.let { geometry += "segmentBudget = $it" }
+        if (abs(simplificationTolerance - 0.25f) > 1e-6f) {
+            geometry += "simplificationTolerance = ${f(simplificationTolerance)}"
         }
-        toDebugOptions()?.let { args += debugArg(it) }
-        segmentBudget?.let { args += "segmentBudget = $it" }
-        if (abs(simplificationTolerance - 0.25f) > 1e-6f) args += "simplificationTolerance = ${f(simplificationTolerance)}"
         if (viewportNormalization != ViewportNormalization.STRETCH) {
-            args += "viewportNormalization = ViewportNormalization.${viewportNormalization.name}"
+            geometry += "viewportNormalization = ViewportNormalization.${viewportNormalization.name}"
         }
+        if (geometry.isNotEmpty()) args += "geometry = GeometryConfig(${geometry.joinToString(", ")})"
+
+        if (colorSpace != ColorInterpolationSpace.SRGB) {
+            args += "paint = PaintConfig(colorSpace = ColorInterpolationSpace.${colorSpace.name})"
+        }
+
+        val ordering = ArrayList<String>()
+        paintOrderCode(this)?.let { ordering += "paintOrder = $it" }
+        if (timing != TimingMode.BY_PATH_LENGTH) ordering += "timing = TimingMode.${timing.name}"
+        if (fillReveal != FillReveal.Linear(FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT)) {
+            ordering += "defaultFill = ${fillReveal.code()}"
+        }
+        if (ordering.isNotEmpty()) args += "ordering = OrderingConfig(${ordering.joinToString(", ")})"
+
+        toDebugOptions()?.let { args += debugArg(it) }
         return args
     }
 
+    /** Paint-order expression for the current picker selection (null at the default). */
+    private fun paintOrderCode(state: ShowcaseState): String? = when (state.drawOrder) {
+        DrawOrderStrategy.AUTO, DrawOrderStrategy.BY_INDEX -> null
+        DrawOrderStrategy.BY_NAME -> "PaintOrder.ByName"
+        DrawOrderStrategy.CUSTOM ->
+            "PaintOrder.Custom(listOf(${state.customDrawOrderNames.joinToString(", ") { "\"$it\"" }}))"
+        DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT,
+        DrawOrderStrategy.BY_POSITION -> "PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT)"
+        DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT ->
+            "PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT)"
+        DrawOrderStrategy.BOTTOM_LEFT_TO_TOP_RIGHT ->
+            "PaintOrder.Spatial(SpatialAxis.BOTTOM_LEFT_TO_TOP_RIGHT)"
+        DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT ->
+            "PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT)"
+        DrawOrderStrategy.CLOCKWISE -> "PaintOrder.Spatial(SpatialAxis.CLOCKWISE)"
+        DrawOrderStrategy.COUNTER_CLOCKWISE -> "PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE)"
+        DrawOrderStrategy.LEFT_TO_RIGHT -> "PaintOrder.Spatial(SpatialAxis.LEFT_TO_RIGHT)"
+        DrawOrderStrategy.RIGHT_TO_LEFT -> "PaintOrder.Spatial(SpatialAxis.RIGHT_TO_LEFT)"
+        DrawOrderStrategy.TOP_TO_BOTTOM -> "PaintOrder.Spatial(SpatialAxis.TOP_TO_BOTTOM)"
+        DrawOrderStrategy.BOTTOM_TO_TOP -> "PaintOrder.Spatial(SpatialAxis.BOTTOM_TO_TOP)"
+    }
+
     /**
-     * Single-line `debug = MorphDebugOptions(showPathPoints = true, …)` — the flags are all
+     * Single-line `debug = DebugConfig(showPathPoints = true, …)` — the flags are all
      * booleans on a narrow type, so one line stays readable inside the argument list.
      */
-    private fun debugArg(options: MorphDebugOptions): String {
+    private fun debugArg(options: DebugConfig): String {
         val bits = ArrayList<String>()
         if (options.showPathPoints) bits += "showPathPoints = true"
         if (options.showPathNumbers) bits += "showPathNumbers = true"
@@ -196,7 +230,7 @@ object SnippetGenerator {
         if (options.showStartPoints) bits += "showStartPoints = true"
         if (options.showPathMatching) bits += "showPathMatching = true"
         if (options.markerArcFraction != 0f) bits += "markerArcFraction = ${f(options.markerArcFraction)}"
-        return "debug = MorphDebugOptions(${bits.joinToString(", ")})"
+        return "debug = DebugConfig(${bits.joinToString(", ")})"
     }
 
     // ------------------------------------------------------------------ composable-level args
@@ -257,22 +291,51 @@ object SnippetGenerator {
 
     // ------------------------------------------------------------------ reveal DSL args
 
-    /** Stroke-reveal arguments for the VectorAnimator playground's reveal block. */
+    /** Stroke-reveal block for the VectorAnimator playground's reveal track. */
     private fun appendRevealBlock(lines: ArrayList<String>, state: ShowcaseState, intervalLine: String) {
         if (!state.revealEnabled) return
         lines += "    allPaths {"
-        lines += "        strokeReveal("
+        lines += "        draw("
+        lines += "            ${state.strokeReveal().code()},"
         lines += intervalLine
-        drawRevealArgumentLines(state).forEach { lines += "        $it" }
         lines += "        )"
         lines += "    }"
     }
 
-    /** Per-argument reveal lines; defaults are omitted (the API defaults match the playground's). */
-    private fun drawRevealArgumentLines(state: ShowcaseState): List<String> = buildList {
-        if (state.pathStart != PathStart.AUTO) add("start = PathStart.${state.pathStart.name},")
-        if (state.drawDirection != DrawDirection.AUTO) add("direction = DrawDirection.${state.drawDirection.name},")
-        if (state.drawMode != DrawMode.FORWARD) add("mode = DrawMode.${state.drawMode.name},")
+    /** Compilable Kotlin expression for a typed stroke reveal. */
+    private fun StrokeReveal.code(): String = when (this) {
+        StrokeReveal.OutsideIn -> "StrokeReveal.OutsideIn"
+        is StrokeReveal.AlongPath -> "StrokeReveal.AlongPath(${travel.code()}, ${anchor.code()})"
+    }
+
+    private fun StrokeReveal.StrokeTravel.code(): String = when (this) {
+        StrokeReveal.StrokeTravel.Forward -> "StrokeReveal.StrokeTravel.Forward"
+        StrokeReveal.StrokeTravel.Reverse -> "StrokeReveal.StrokeTravel.Reverse"
+        is StrokeReveal.StrokeTravel.CenterOut ->
+            "StrokeReveal.StrokeTravel.CenterOut(wrap = $wrap)"
+        is StrokeReveal.StrokeTravel.Winding ->
+            "StrokeReveal.StrokeTravel.Winding(WindingDirection.${direction.name})"
+    }
+
+    private fun StrokeReveal.StrokeAnchor.code(): String = when (this) {
+        StrokeReveal.StrokeAnchor.Start -> "StrokeReveal.StrokeAnchor.Start"
+        StrokeReveal.StrokeAnchor.End -> "StrokeReveal.StrokeAnchor.End"
+        StrokeReveal.StrokeAnchor.Center -> "StrokeReveal.StrokeAnchor.Center"
+        is StrokeReveal.StrokeAnchor.Corner -> "StrokeReveal.StrokeAnchor.Corner(StrokeReveal.Corner.${corner.name})"
+        is StrokeReveal.StrokeAnchor.Edge -> "StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.${edge.name})"
+        is StrokeReveal.StrokeAnchor.Custom -> "StrokeReveal.StrokeAnchor.Custom(${f(arcFraction)})"
+    }
+
+    /** Compilable Kotlin expression for a typed fill reveal. */
+    private fun FillReveal.code(): String = when (this) {
+        FillReveal.Fade -> "FillReveal.Fade"
+        FillReveal.Radial -> "FillReveal.Radial"
+        is FillReveal.Linear ->
+            "FillReveal.Linear(FillAxis.${axis.name}" +
+                if (feather != 0f) ", feather = ${f(feather)})" else ")"
+        is FillReveal.Sweep ->
+            "FillReveal.Sweep(startAngle = ${f(startAngle)}, clockwise = $clockwise)"
+        FillReveal.PathTraversal -> "FillReveal.PathTraversal"
     }
 
     /**

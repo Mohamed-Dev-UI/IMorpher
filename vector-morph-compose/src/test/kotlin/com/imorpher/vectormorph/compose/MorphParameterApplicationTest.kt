@@ -4,13 +4,12 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.vector.PathNode
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawMode
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -57,36 +56,42 @@ class MorphParameterApplicationTest {
     // ------------------------------------------------------------------ reveal parameters
 
     @Test
-    fun forwardAndReverseDrawModesRenderDifferentMidFrames() {
-        // The draw mode shapes the STROKE pass, so these paths must be stroked.
+    fun forwardAndReverseStrokeTravelRenderDifferentMidFrames() {
+        // The stroke reveal shapes the STROKE pass, so these paths must be stroked.
         val from = harness.stroked("from", harness.line(), width = 2f)
         val to = harness.stroked("to", listOf(PathNode.MoveTo(3f, 12f), PathNode.LineTo(21f, 6f)), width = 2f)
-        val forward = harness.renderMorph(from, to, 0.4f, animation = reveal(mode = DrawMode.FORWARD))
-        val reverse = harness.renderMorph(from, to, 0.4f, animation = reveal(mode = DrawMode.REVERSE))
+        val forward = harness.renderMorph(from, to, 0.4f, animation = reveal(StrokeReveal.StrokeTravel.Forward))
+        val reverse = harness.renderMorph(from, to, 0.4f, animation = reveal(StrokeReveal.StrokeTravel.Reverse))
         val delta = difference(forward, reverse)
         assertTrue(
-            "DrawMode must change the mid-morph frame (delta=$delta)",
+            "StrokeTravel must change the mid-morph frame (delta=$delta)",
             delta > 0.01f,
         )
     }
 
     @Test
-    fun topAndBottomPathStartsRenderDifferentMidFrames() {
-        // PathStart anchors the pen: a vertical line's TOP and BOTTOM anchors are its
+    fun topAndBottomStrokeAnchorsRenderDifferentMidFrames() {
+        // StrokeAnchor anchors the pen: a vertical line's TOP and BOTTOM anchors are its
         // opposite ends, so the reveal direction visibly differs.
         val from = harness.stroked("from", listOf(PathNode.MoveTo(12f, 4f), PathNode.LineTo(12f, 20f)), width = 2f)
         val to = harness.stroked("to", listOf(PathNode.MoveTo(4f, 4f), PathNode.LineTo(20f, 20f)), width = 2f)
         val top = harness.renderMorph(
             from, to, 0.4f,
-            animation = reveal(mode = DrawMode.FORWARD, start = PathStart.TOP),
+            animation = reveal(
+                StrokeReveal.StrokeTravel.Forward,
+                StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.TOP),
+            ),
         )
         val bottom = harness.renderMorph(
             from, to, 0.4f,
-            animation = reveal(mode = DrawMode.FORWARD, start = PathStart.BOTTOM),
+            animation = reveal(
+                StrokeReveal.StrokeTravel.Forward,
+                StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.BOTTOM),
+            ),
         )
         val delta = difference(top, bottom)
         assertTrue(
-            "PathStart must change the mid-morph frame (delta=$delta)",
+            "StrokeAnchor must change the mid-morph frame (delta=$delta)",
             delta > 0.005f,
         )
     }
@@ -97,11 +102,11 @@ class MorphParameterApplicationTest {
         val to = harness.filled("to", harness.squareAt(13f, 13f))
         val leftToRight = harness.renderMorph(
             from, to, 0.5f,
-            animation = fillReveal(mode = FillMode.DIRECTIONAL, direction = DrawDirection.LEFT_TO_RIGHT),
+            animation = fillReveal(FillReveal.Linear(FillAxis.LEFT_TO_RIGHT)),
         )
         val rightToLeft = harness.renderMorph(
             from, to, 0.5f,
-            animation = fillReveal(mode = FillMode.DIRECTIONAL, direction = DrawDirection.RIGHT_TO_LEFT),
+            animation = fillReveal(FillReveal.Linear(FillAxis.RIGHT_TO_LEFT)),
         )
         val delta = difference(leftToRight, rightToLeft)
         assertTrue(
@@ -111,85 +116,35 @@ class MorphParameterApplicationTest {
     }
 
     @Test
-    fun fillModesRenderDifferentMidFrames() {
+    fun fillRevealsRenderDifferentMidFrames() {
         val from = harness.filled("from", harness.squareAt(3f, 3f))
         val to = harness.filled("to", harness.squareAt(13f, 13f))
         val radial = harness.renderMorph(
             from, to, 0.4f,
-            animation = fillReveal(mode = FillMode.RADIAL, direction = DrawDirection.AUTO),
+            animation = fillReveal(FillReveal.Radial),
         )
         val linear = harness.renderMorph(
             from, to, 0.4f,
-            animation = fillReveal(mode = FillMode.DIRECTIONAL, direction = DrawDirection.AUTO),
+            animation = fillReveal(FillReveal.Linear(FillAxis.TOP_LEFT_TO_BOTTOM_RIGHT)),
         )
         val delta = difference(radial, linear)
         assertTrue(
-            "FillMode must change the mid-reveal frame (delta=$delta)",
+            "FillReveal must change the mid-reveal frame (delta=$delta)",
             delta > 0.01f,
         )
     }
 
     @Test
-    fun linearAndDirectionalFillModesRenderDifferentMidFrames() {
-        // Two big matching squares, shape-to-shape, so the whole delta is fill choreography:
-        // LINEAR wipes hard at the edge, DIRECTIONAL feathers across a 0.15*axis band.
-        // Today both modes share one hard clip, so the frames measure exactly 0.
-        val from = harness.filled(
-            "grid",
-            harness.squareAt(1f, 1f, 10f),
-            harness.squareAt(13f, 1f, 10f),
-        )
-        val linear = harness.renderMorph(
-            from, from, 0.5f,
-            animation = fillReveal(mode = FillMode.LINEAR, direction = DrawDirection.LEFT_TO_RIGHT),
-        )
-        val directional = harness.renderMorph(
-            from, from, 0.5f,
-            animation = fillReveal(mode = FillMode.DIRECTIONAL, direction = DrawDirection.LEFT_TO_RIGHT),
-        )
-        val delta = difference(linear, directional)
-        assertTrue(
-            "LINEAR must be a hard wipe vs DIRECTIONAL's feather (stale would be exactly 0; delta=$delta)",
-            delta > 0.005f,
-        )
-    }
-
-    @Test
-    fun sweepOnPairFillsHonorsDirectionStartAngle() {
-        // Square→square pair fill under a SWEEP reveal: the ClipPass arm historically
-        // hard-coded the -90° top start, so every clockwise direction rendered the same
-        // wedge at the same progress. The anchor-derived start angle must separate them.
-        val from = harness.filled(
-            "grid",
-            harness.squareAt(1f, 1f, 10f),
-            harness.squareAt(13f, 1f, 10f),
-        )
-        val left = harness.renderMorph(
-            from, from, 0.5f,
-            animation = fillReveal(mode = FillMode.SWEEP, direction = DrawDirection.LEFT_TO_RIGHT),
-        )
-        val top = harness.renderMorph(
-            from, from, 0.5f,
-            animation = fillReveal(mode = FillMode.SWEEP, direction = DrawDirection.TOP_TO_BOTTOM),
-        )
-        val delta = difference(left, top)
-        assertTrue(
-            "SWEEP's start angle must follow the direction anchor (stale would be exactly 0; delta=$delta)",
-            delta > 0.01f,
-        )
-    }
-
-    @Test
-    fun fadeFillModeActuallyFadesUnderAReveal() {
+    fun fadeFillRevealActuallyFadesUnderAReveal() {
         // Regression: inside a morph pair's fill legs, FillMode.FADE ignored the reveal
         // progress and popped the fill in at full alpha.
         val from = harness.filled("from", harness.squareAt(3f, 3f))
         val to = harness.filled("to", harness.squareAt(13f, 13f))
         val atQuarter = meanAlpha(
-            harness.renderMorph(from, to, 0.25f, animation = fillReveal(mode = FillMode.FADE, direction = DrawDirection.AUTO)),
+            harness.renderMorph(from, to, 0.25f, animation = fillReveal(FillReveal.Fade)),
         )
         val atFull = meanAlpha(
-            harness.renderMorph(from, to, 1f, animation = fillReveal(mode = FillMode.FADE, direction = DrawDirection.AUTO)),
+            harness.renderMorph(from, to, 1f, animation = fillReveal(FillReveal.Fade)),
         )
         assertTrue(
             "FADE fill must grow with progress: p=0.25 alpha $atQuarter vs p=1 alpha $atFull",
@@ -388,17 +343,17 @@ class MorphParameterApplicationTest {
     // ------------------------------------------------------------------ reveal helpers
 
     private fun reveal(
-        mode: DrawMode,
-        start: PathStart = PathStart.START,
+        travel: StrokeReveal.StrokeTravel,
+        anchor: StrokeReveal.StrokeAnchor = StrokeReveal.StrokeAnchor.Start,
     ): VectorAnimationSpec = VectorAnimationSpec {
         defaultEasing(androidx.compose.animation.core.LinearEasing)
         allPaths {
-            drawProgress(from = 0f, to = 1f, interval = 0f..1f, mode = mode, start = start)
+            draw(StrokeReveal.AlongPath(travel, anchor), from = 0f, to = 1f, interval = 0f..1f)
         }
     }
 
-    private fun fillReveal(mode: FillMode, direction: DrawDirection): VectorAnimationSpec = VectorAnimationSpec {
+    private fun fillReveal(effect: FillReveal): VectorAnimationSpec = VectorAnimationSpec {
         defaultEasing(androidx.compose.animation.core.LinearEasing)
-        allPaths { fill(mode = mode, direction = direction, interval = 0f..1f) }
+        allPaths { fill(effect, interval = 0f..1f) }
     }
 }
