@@ -6,6 +6,7 @@ import com.imorpher.vectormorph.core.geometry.Cubic
 import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.PreparedVector
+import com.imorpher.vectormorph.core.validation.MorphDiagnostic
 
 /** How a source path / contour pair relates across the two vectors. */
 enum class PairKind {
@@ -160,6 +161,20 @@ class MorphPlan(
 
     /** Full planning-time diagnostic report (scores, issues, unmatched paths). */
     val report: MorphReport,
+
+    /**
+     * Per-pair effect resolutions, indexed in parallel with [pairs]. The renderer consumes
+     * [appliedEffects] only — [ResolvedEffect.isApplied] effects reach a paint pass, so an
+     * unsupported or partial effect never silently draws nothing.
+     */
+    val resolvedEffects: List<ResolvedEffects> = emptyList(),
+
+    /**
+     * Every planning-time effect diagnostic (unsupported / partial / no-targets / shadowed /
+     * custom-delegated) across all pairs, in declaration order. Empty unless an animation
+     * timeline carries effects.
+     */
+    val diagnostics: List<MorphDiagnostic> = emptyList(),
 ) {
     val maxViewportWidth: Float get() = maxOf(from.viewportWidth, to.viewportWidth)
     val maxViewportHeight: Float get() = maxOf(from.viewportHeight, to.viewportHeight)

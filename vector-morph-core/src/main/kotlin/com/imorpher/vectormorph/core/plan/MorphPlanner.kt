@@ -1,8 +1,13 @@
 package com.imorpher.vectormorph.core.plan
 
+import com.imorpher.vectormorph.core.animation.AnimationTarget
+import com.imorpher.vectormorph.core.animation.PropKey
+import com.imorpher.vectormorph.core.animation.VectorAnimation
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.PlanningKey
 import com.imorpher.vectormorph.core.model.planningKey
+import com.imorpher.vectormorph.core.model.config.AnimationConfig
+import com.imorpher.vectormorph.core.model.config.DiagnosticsConfig
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.geometry.measureContour
 import com.imorpher.vectormorph.core.geometry.measureContourMetrics
@@ -23,7 +28,17 @@ import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.StartPointStrategy
 import com.imorpher.vectormorph.core.model.StrokeFillStrategy
 import com.imorpher.vectormorph.core.model.ViewportNormalization
+import com.imorpher.vectormorph.core.model.effect.MorphEffect
+import com.imorpher.vectormorph.core.validation.CapabilityResolver
+import com.imorpher.vectormorph.core.validation.ChannelCapability
+import com.imorpher.vectormorph.core.validation.ClipCapability
+import com.imorpher.vectormorph.core.validation.ContourCapability
+import com.imorpher.vectormorph.core.validation.MorphDiagnostic
 import com.imorpher.vectormorph.core.validation.MorphValidator
+import com.imorpher.vectormorph.core.validation.Outcome
+import com.imorpher.vectormorph.core.validation.PairCapability
+import com.imorpher.vectormorph.core.validation.TraversalCapability
+import com.imorpher.vectormorph.core.validation.UnsupportedMorphEffectException
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -146,11 +161,29 @@ object MorphPlanner {
             fallbackReason = fallbackDecision.reason,
         )
 
+        // Plan-time capability resolution: every configured effect is checked against the
+        // actual pair it would render on. Strict mode turns the first fatal resolution into
+        // an exception; permissive mode records diagnostics and keeps planning.
+        val timeline = config.animation?.timeline
+        val (resolvedEffects, diagnostics) = if (timeline == null) {
+            emptyList<ResolvedEffects>() to emptyList<MorphDiagnostic>()
+        } else {
+            resolveEffects(pairs, matches, timeline)
+        }
+
+        if (config.diagnostics == DiagnosticsConfig.Strict) {
+            for (resolved in resolvedEffects) {
+                resolved.strictFailure(scope(resolved, pairs, matches))?.let { throw it }
+            }
+        }
+
         return MorphPlan(
             from = from, to = normalizedTo, pairs = pairs,
             usedFallback = fallbackDecision.used,
             fallbackReason = fallbackDecision.reason,
             report = report,
+            resolvedEffects = resolvedEffects,
+            diagnostics = diagnostics,
         )
     }
 
@@ -646,6 +679,111 @@ object MorphPlanner {
         draw = f.stroke != null && f.fill == null && t.fill != null,
         morph = false,
     )
+
+    // ------------------------------------------------------------------ effect resolution (Task 5)
+
+    /**
+     * Resolves every timeline effect declared on [matches] against each pair's actual
+     * capabilities, in parallel with [pairs]. Returns the per-pair [ResolvedEffects] and the
+     * flattened list of [MorphDiagnostic]s. Only pairs whose config carries an animation
+     * timeline produce non-empty resolutions.
+     */
+    private fun resolveEffects(
+        pairs: List<PathPairPlan>,
+        matches: List<PathMatch>,
+        timeline: VectorAnimation,
+    ): Pair<List<com.imorpher.vectormorph.core.plan.ResolvedEffects>, List<MorphDiagnostic>> {
+        val resolved = ArrayList<com.imorpher.vectormorph.core.plan.ResolvedEffects>(pairs.size)
+        val diagnostics = ArrayList<MorphDiagnostic>()
+        for ((index, pair) in pairs.withIndex()) {
+            val capability = buildPairCapability(pair)
+            val effects = effectsForPair(timeline, matches[index])
+            val pairResolved = com.imorpher.vectormorph.core.plan.ResolvedEffects.resolve(
+                pairIndex = index,
+                capability = capability,
+                effects = effects,
+            )
+            resolved += pairResolved
+            diagnostics += pairResolved.diagnostics
+        }
+        return resolved to diagnostics
+    }
+
+    /** Structural facts about one resolved pair, computed from the prepared geometry. */
+    private fun buildPairCapability(pair: PathPairPlan): com.imorpher.vectormorph.core.validation.PairCapability {
+        val paths = buildList<String> {
+            pair.fromPath?.name?.let { add(it) }
+            pair.toPath?.name?.let { if (it !in this) add(it) }
+        }
+        val stroke = when {
+            pair.fromPath?.stroke != null && pair.toPath?.stroke != null -> ChannelCapability.Both
+            pair.fromPath?.stroke != null -> ChannelCapability.FromOnly
+            pair.toPath?.stroke != null -> ChannelCapability.ToOnly
+            else -> ChannelCapability.None
+        }
+        val fill = when {
+            pair.fromPath?.fill != null && pair.toPath?.fill != null -> ChannelCapability.Both
+            pair.fromPath?.fill != null -> ChannelCapability.FromOnly
+            pair.toPath?.fill != null -> ChannelCapability.ToOnly
+            else -> ChannelCapability.None
+        }
+        val traversal = when (pair.kind) {
+            PairKind.MORPH -> TraversalCapability.Morph
+            PairKind.FADE_IN, PairKind.FADE_OUT -> TraversalCapability.Fade
+            PairKind.CROSSFADE -> TraversalCapability.Crossfade
+        }
+        val clip = when {
+            pair.fromPath?.clipContours?.isNotEmpty() == true && pair.toPath?.clipContours?.isNotEmpty() == true ->
+                ClipCapability.Aligned
+            pair.fromPath?.clipContours?.isNotEmpty() == true || pair.toPath?.clipContours?.isNotEmpty() == true ->
+                ClipCapability.EndpointSwitch
+            else -> ClipCapability.None
+        }
+        val contours = pair.fromPath?.let { from ->
+            ContourCapability(from.contours.count { !it.closed }, from.contours.count { it.closed })
+        } ?: pair.toPath?.let { to ->
+            ContourCapability(to.contours.count { !it.closed }, to.contours.count { it.closed })
+        } ?: ContourCapability(0, 0)
+        return PairCapability(
+            paths = paths,
+            stroke = stroke,
+            fill = fill,
+            traversal = traversal,
+            clip = clip,
+            contours = contours,
+        )
+    }
+
+    /** Every typed effect declared on the timeline that targets this pair's paths/groups. */
+    private fun effectsForPair(timeline: VectorAnimation, match: PathMatch): List<MorphEffect> {
+        val from = match.from
+        val to = match.to
+        val targets = buildList<AnimationTarget> {
+            add(AnimationTarget.AllPaths)
+            from?.let {
+                add(AnimationTarget.Path(it.name, 0))
+                add(AnimationTarget.PathIndex(it.index))
+            }
+            to?.let { add(AnimationTarget.Path(it.name, 0)) }
+            (from?.groupNames.orEmpty() + to?.groupNames.orEmpty()).distinct().forEach {
+                add(AnimationTarget.Group(it))
+            }
+        }.distinct()
+        val props = listOf(PropKey.DRAW_PROGRESS, PropKey.FILL_PROGRESS, PropKey.CLIP_PROGRESS, PropKey.MORPH_PROGRESS)
+        return targets.flatMap { target ->
+            props.flatMap { prop -> timeline.revealsFor(target, prop) }
+        }
+    }
+
+    /** Human-readable scope label for a strict-mode failure on one pair. */
+    private fun scope(resolved: com.imorpher.vectormorph.core.plan.ResolvedEffects, pairs: List<PathPairPlan>, matches: List<PathMatch>): String {
+        val pair = pairs[resolved.pairIndex]
+        val names = buildList<String> {
+            pair.fromPath?.name?.let { add(it) }
+            pair.toPath?.name?.let { if (it !in this) add(it) }
+        }
+        return if (names.isNotEmpty()) "pair '${names.joinToString(" → ")}'" else "pair #${resolved.pairIndex}"
+    }
 
     // ------------------------------------------------------------------ appearing / disappearing pairs
 
