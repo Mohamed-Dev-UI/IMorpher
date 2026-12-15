@@ -53,6 +53,11 @@ sealed interface ContentTransition {
      * A directional reveal: the incoming endpoint is uncovered by a moving edge while the
      * outgoing endpoint stays fully opaque behind it.
      *
+     * [direction] uses the same four cardinal axis names as the vector family's `ClipAxis`
+     * and the cardinal entries of `FillAxis` (`LEFT_TO_RIGHT`, `RIGHT_TO_LEFT`,
+     * `TOP_TO_BOTTOM`, `BOTTOM_TO_TOP`), so one axis vocabulary covers content and vector
+     * transitions.
+     *
      * [feather] softens the edge across that fraction of the wipe axis. `0` is a hard clip,
      * `0.5` is the maximum useful value (a wider ramp would never fully uncover the layer at
      * progress 1); values outside `0..0.5` are clamped, and non-finite values resolve to `0`.
@@ -114,7 +119,13 @@ enum class ContentEndpoint {
     TO,
 }
 
-/** The four cardinal axes a [ContentTransition.Wipe] can travel along. */
+/**
+ * The four cardinal axes a [ContentTransition.Wipe] can travel along.
+ *
+ * These names are deliberately identical to the vector vocabulary: the four `ClipAxis`
+ * entries and the cardinal subset of `FillAxis` (which adds the four diagonals for vector
+ * fills, where content wipes only travel along an edge).
+ */
 enum class WipeDirection {
     /** Reveal from the left edge toward the right edge. */
     LEFT_TO_RIGHT,

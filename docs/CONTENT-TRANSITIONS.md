@@ -94,7 +94,10 @@ metadata for host-side alignment only; one caller-owned clock drives both endpoi
 | `ContentTransition.Wipe(direction, feather)` | Both endpoints opaque; the incoming endpoint is masked by a moving edge. | The requested fraction of the incoming endpoint is visible. |
 
 `Wipe` supports the four cardinal axes: `LEFT_TO_RIGHT`, `RIGHT_TO_LEFT`,
-`TOP_TO_BOTTOM`, `BOTTOM_TO_TOP`. `feather` is the soft-edge width as a fraction of the wipe
+`TOP_TO_BOTTOM`, `BOTTOM_TO_TOP`. These are the same names as the vector `ClipAxis` entries
+and the cardinal subset of `FillAxis` (which adds the four diagonals for vector fills);
+[CONFIGURATION.md](CONFIGURATION.md#content-transition-axes) maps the vocabularies.
+`feather` is the soft-edge width as a fraction of the wipe
 axis; `0` is a hard clip and `0.5` is the useful maximum. Values outside `0..0.5` are clamped,
 and non-finite values resolve to `0`. At progress `0` none of the incoming endpoint is drawn;
 at `1` all of it is. A feathered wipe draws the incoming layer once into a save layer and

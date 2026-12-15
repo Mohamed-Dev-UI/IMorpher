@@ -141,7 +141,8 @@ class FrameSource(initialFrame: ImageBitmap? = null) {
  * This is the raster/content transition path specialized for **changing** frames: [from] and
  * [to] are buffers the host keeps feeding while the caller owns [progress]. Both sources stay
  * observed for the whole transition, exactly like [MorphImage], and every transition, effect,
- * and [motionPreference] rule of [MorphPainter] applies unchanged.
+ * axis name (the same cardinal vocabulary as the vector fill and clip axes), and
+ * [motionPreference] rule of [MorphPainter] applies unchanged.
  *
  * Each endpoint draws its source's [FrameSource.frame] when that source is
  * [FrameStatus.READY] or [FrameStatus.ENDED], and draws nothing while it is

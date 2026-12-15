@@ -35,7 +35,10 @@ private val DefaultContentSize = 24.dp
  * remain drawn for the whole transition, so a `Painter` should be stable across recompositions
  * (`remember` an image-backed painter instead of allocating one per frame).
  *
- * The default [transition] is a through crossfade with no extra effects. [ContentScale] and
+ * The default [transition] is a through crossfade with no extra effects. Wipe directions use
+ * the same cardinal axis names as the vector fill and clip axes
+ * ([com.imorpher.vectormorph.core.model.effect.FillAxis] /
+ * [com.imorpher.vectormorph.core.model.effect.ClipAxis]). [ContentScale] and
  * [alignment] resolve each painter inside the shared box, exactly like `Image`. When [width]
  * and [height] are omitted, the box takes the larger usable intrinsic size of the two painters
  * (falling back to `24.dp` per unspecified axis); an explicit `modifier.size(...)` takes

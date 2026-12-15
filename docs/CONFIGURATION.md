@@ -374,6 +374,26 @@ Still excluded, by design: **closed contours** — their traversal control remai
 `CLOCKWISE`/`COUNTER_CLOCKWISE` winding reversal — and explicit
 `REVERSE`/`CENTER_OUT`/`OUTSIDE_IN` modes, which always win over the policy.
 
+## Content transition axes
+
+Content transitions (`MorphContent`, `MorphPainter`, `MorphImage`, `MorphFrames`) use the
+same cardinal axis vocabulary as vector reveals; no translation helper is needed.
+
+| `WipeDirection` | `ClipAxis` | `FillAxis` | Sweep |
+| --- | --- | --- | --- |
+| `LEFT_TO_RIGHT` | `LEFT_TO_RIGHT` | `LEFT_TO_RIGHT` | left edge to right edge |
+| `RIGHT_TO_LEFT` | `RIGHT_TO_LEFT` | `RIGHT_TO_LEFT` | right edge to left edge |
+| `TOP_TO_BOTTOM` | `TOP_TO_BOTTOM` | `TOP_TO_BOTTOM` | top edge to bottom edge |
+| `BOTTOM_TO_TOP` | `BOTTOM_TO_TOP` | `BOTTOM_TO_TOP` | bottom edge to top edge |
+| - | - | `TOP_LEFT_TO_BOTTOM_RIGHT` | diagonal fill sweep only |
+| - | - | `TOP_RIGHT_TO_BOTTOM_LEFT` | diagonal fill sweep only |
+| - | - | `BOTTOM_LEFT_TO_TOP_RIGHT` | diagonal fill sweep only |
+| - | - | `BOTTOM_RIGHT_TO_TOP_LEFT` | diagonal fill sweep only |
+
+`Wipe` is a content-layer mask on the incoming endpoint; `ClipReveal` reveals inherited
+vector group clip geometry; `FillReveal.Linear` reveals a vector fill. All three share the
+same axis directions and travel toward the named edge.
+
 ## Viewport and layout
 
 Different target viewport dimensions are scaled into source-viewport space during

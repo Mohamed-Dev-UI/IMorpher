@@ -32,6 +32,9 @@ import com.imorpher.vectormorph.core.transition.ContentTransitionResolver
  * does. The container's semantics carry [contentDescription] when supplied; each slot keeps
  * its own semantics. Slots are laid out by the outer [Box] and aligned with
  * [contentAlignment]; a wipe reveals the incoming slot within that slot's own bounds.
+ * [ContentTransition.Wipe.direction] uses the same cardinal axis names as the vector fill
+ * and clip axes ([com.imorpher.vectormorph.core.model.effect.FillAxis] /
+ * [com.imorpher.vectormorph.core.model.effect.ClipAxis]).
  *
  * Accessibility: [motionPreference] applies the same contract as [MorphPainter] — `null`
  * resolves from the system animator-duration scale, `REDUCED` drops layer transforms, and
