@@ -15,10 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
-import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.config.AnimationConfig
 import com.imorpher.vectormorph.core.model.MotionPreference
 import kotlinx.coroutines.flow.first
 
@@ -26,18 +24,14 @@ import kotlinx.coroutines.flow.first
  * High-level selected/unselected icon. The animation remains interruptible when [selected]
  * changes while a previous transition is still running.
  *
- * Timeline home: preferring the [animation] parameter (deprecated) instead of
- * [MorphConfiguration.animation] creates two homes for one knob — the parameter only shadows
- * the configuration and doubles the override inside the overload; set the configuration field.
+ * The optional reveal/fill timeline lives in [configuration] (`configuration.animation`);
+ * there is no separate animation parameter.
  *
  * Accessibility fallback override: `MotionPreference.CROSSFADE_ONLY` resolves the effective
  * fallback to `FallbackStrategy.CROSSFADE` — a planning field — so this preference plans a
  * second cache entry for the same icon pair (deliberate: `fallback` is planning-relevant
  * by design).
  */
-// The two internal forwarding callers below use our own deprecated `animation` parameter;
-// callers of this overload keep seeing its deprecation warning.
-@Suppress("DEPRECATION", "DEPRECATED_JAVA_ANNOTATION")
 @Composable
 fun MorphIcon(
     from: ImageVector,
@@ -46,10 +40,6 @@ fun MorphIcon(
     modifier: Modifier = Modifier,
     animationSpec: AnimationSpec<Float> = tween(350),
     configuration: MorphConfiguration = MorphConfiguration.Default,
-    // java.lang.Deprecated: Kotlin's @Deprecated has no value-parameter target; the
-    // message lives in the kdoc above (annotation-only, binary compatibility kept).
-    @java.lang.Deprecated
-    animation: VectorAnimationSpec? = configuration.animation?.timeline,
     contentDescription: String? = null,
     motionPreference: MotionPreference? = null,
     onSettled: ((Boolean) -> Unit)? = null,
@@ -58,7 +48,6 @@ fun MorphIcon(
     alignment: Alignment = Alignment.Center,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val effectiveConfiguration = configuration.copy(animation = animation?.let { AnimationConfig(it) } ?: configuration.animation)
     val resolvedMotion = motionPreference ?: rememberMotionPreference()
     val progressState = rememberVectorAnimation(
         targetProgress = if (selected) 1f else 0f,
@@ -68,14 +57,13 @@ fun MorphIcon(
     val progress by progressState
     observeSettled(selected, progressState, onSettled)
     val renderConfiguration = if (resolvedMotion == MotionPreference.CROSSFADE_ONLY) {
-        effectiveConfiguration.copy(pairing = effectiveConfiguration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
-    } else effectiveConfiguration
+        configuration.copy(pairing = configuration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
+    } else configuration
     val plan = rememberPlan(from, to, renderConfiguration)
     VectorPlanCanvas(
         plan = plan,
         progress = progress,
         configuration = renderConfiguration,
-        animation = animation,
         modifier = modifier,
         contentDescription = contentDescription,
         width = width,
@@ -95,17 +83,14 @@ fun MorphIcon(
  * The tint replaces every painted pixel — fills, strokes, and animated gradients — while
  * preserving each pixel's alpha, so fades, stroke reveals, and antialiased edges stay intact.
  *
- * Timeline home: preferring the [animation] parameter (deprecated) instead of
- * [MorphConfiguration.animation] creates two homes for one knob — the parameter only shadows
- * the configuration and doubles the override inside the overload; set the configuration field.
+ * The optional reveal/fill timeline lives in [configuration] (`configuration.animation`);
+ * there is no separate animation parameter.
  *
  * Accessibility fallback override: `MotionPreference.CROSSFADE_ONLY` resolves the effective
  * fallback to `FallbackStrategy.CROSSFADE` — a planning field — so this preference plans a
  * second cache entry for the same icon pair (deliberate, fallback is planning-relevant by
  * design).
  */
-// Same internal forwarding of the deprecated parameter as the first overload.
-@Suppress("DEPRECATION", "DEPRECATED_JAVA_ANNOTATION")
 @Composable
 fun MorphIcon(
     from: ImageVector,
@@ -116,10 +101,6 @@ fun MorphIcon(
     modifier: Modifier = Modifier,
     animationSpec: AnimationSpec<Float> = tween(350),
     configuration: MorphConfiguration = MorphConfiguration.Default,
-    // java.lang.Deprecated: Kotlin's @Deprecated has no value-parameter target; the
-    // message lives in the kdoc above (annotation-only, binary compatibility kept).
-    @java.lang.Deprecated
-    animation: VectorAnimationSpec? = configuration.animation?.timeline,
     contentDescription: String? = null,
     motionPreference: MotionPreference? = null,
     onSettled: ((Boolean) -> Unit)? = null,
@@ -128,7 +109,6 @@ fun MorphIcon(
     alignment: Alignment = Alignment.Center,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val effectiveConfiguration = configuration.copy(animation = animation?.let { AnimationConfig(it) } ?: configuration.animation)
     val resolvedMotion = motionPreference ?: rememberMotionPreference()
     val progressState = rememberVectorAnimation(
         targetProgress = if (selected) 1f else 0f,
@@ -138,14 +118,13 @@ fun MorphIcon(
     val progress by progressState
     observeSettled(selected, progressState, onSettled)
     val renderConfiguration = if (resolvedMotion == MotionPreference.CROSSFADE_ONLY) {
-        effectiveConfiguration.copy(pairing = effectiveConfiguration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
-    } else effectiveConfiguration
+        configuration.copy(pairing = configuration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
+    } else configuration
     val plan = rememberPlan(from, to, renderConfiguration)
     VectorPlanCanvas(
         plan = plan,
         progress = progress,
         configuration = renderConfiguration,
-        animation = animation,
         modifier = modifier,
         contentDescription = contentDescription,
         width = width,
@@ -166,17 +145,15 @@ fun MorphIcon(
  * The tint replaces every painted pixel — fills, strokes, and animated gradients — while
  * preserving each pixel's alpha, so fades, stroke reveals, and antialiased edges stay intact.
  * Brush coordinates resolve against the icon's layout bounds, like `Modifier.background(brush)`.
- * Timeline home: preferring the [animation] parameter (deprecated) instead of
- * [MorphConfiguration.animation] creates two homes for one knob — the parameter only shadows
- * the configuration and doubles the override inside the overload; set the configuration field.
+ *
+ * The optional reveal/fill timeline lives in [configuration] (`configuration.animation`);
+ * there is no separate animation parameter.
  *
  * Accessibility fallback override: `MotionPreference.CROSSFADE_ONLY` resolves the effective
  * fallback to `FallbackStrategy.CROSSFADE` — a planning field — so this preference plans a
  * second cache entry for the same icon pair (deliberate: fallback is planning-relevant by
  * design).
  */
-// Same internal forwarding of the deprecated parameter as the first overload.
-@Suppress("DEPRECATION", "DEPRECATED_JAVA_ANNOTATION")
 @Composable
 fun MorphIcon(
     from: ImageVector,
@@ -187,10 +164,6 @@ fun MorphIcon(
     modifier: Modifier = Modifier,
     animationSpec: AnimationSpec<Float> = tween(350),
     configuration: MorphConfiguration = MorphConfiguration.Default,
-    // java.lang.Deprecated: Kotlin's @Deprecated has no value-parameter target; the
-    // message lives in the kdoc above (annotation-only, binary compatibility kept).
-    @java.lang.Deprecated
-    animation: VectorAnimationSpec? = configuration.animation?.timeline,
     contentDescription: String? = null,
     motionPreference: MotionPreference? = null,
     onSettled: ((Boolean) -> Unit)? = null,
@@ -199,7 +172,6 @@ fun MorphIcon(
     alignment: Alignment = Alignment.Center,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    val effectiveConfiguration = configuration.copy(animation = animation?.let { AnimationConfig(it) } ?: configuration.animation)
     val resolvedMotion = motionPreference ?: rememberMotionPreference()
     val progressState = rememberVectorAnimation(
         targetProgress = if (selected) 1f else 0f,
@@ -209,14 +181,13 @@ fun MorphIcon(
     val progress by progressState
     observeSettled(selected, progressState, onSettled)
     val renderConfiguration = if (resolvedMotion == MotionPreference.CROSSFADE_ONLY) {
-        effectiveConfiguration.copy(pairing = effectiveConfiguration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
-    } else effectiveConfiguration
+        configuration.copy(pairing = configuration.pairing.copy(fallback = FallbackStrategy.CROSSFADE))
+    } else configuration
     val plan = rememberPlan(from, to, renderConfiguration)
     VectorPlanCanvas(
         plan = plan,
         progress = progress,
         configuration = renderConfiguration,
-        animation = animation,
         modifier = modifier,
         contentDescription = contentDescription,
         width = width,

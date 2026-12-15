@@ -15,12 +15,11 @@ import androidx.compose.ui.unit.Dp
 import com.imorpher.vectormorph.compose.renderer.MorphRenderer
 import com.imorpher.vectormorph.core.animation.EvaluatedFrame
 import com.imorpher.vectormorph.core.animation.TimelineEvaluator
-import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.MorphConfiguration
+import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.model.planningKey
-import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.plan.MorphPlan
 import com.imorpher.vectormorph.core.plan.MorphPlanCache
 import com.imorpher.vectormorph.core.plan.MorphPlanner
@@ -28,17 +27,19 @@ import java.util.WeakHashMap
 
 /**
  * Draws [plan] at [progress] on a sized canvas, wiring the timeline evaluator (when
- * [animation] or a [configuration]-embedded animation is present) to the shared [MorphRenderer].
+ * [MorphConfiguration.animation] is present) to the shared [MorphRenderer].
  *
- * The evaluator is remembered per (plan, animation, color space, stagger) pair and the
- * frame buffers per plan, so repeated frames reuse every allocation.
+ * The timeline is derived from [configuration] — the same configuration the plan was built
+ * from — so the evaluator can never disagree with the plan's resolved effects.
+ *
+ * The evaluator is remembered per (plan, timeline, color space, paint order, stagger) pair and
+ * the frame buffers per plan, so repeated frames reuse every allocation.
  */
 @Composable
 internal fun VectorPlanCanvas(
     plan: MorphPlan,
     progress: Float,
     configuration: MorphConfiguration,
-    animation: VectorAnimationSpec?,
     modifier: Modifier,
     contentDescription: String?,
     width: Dp,
@@ -49,7 +50,8 @@ internal fun VectorPlanCanvas(
     contentScale: ContentScale = ContentScale.Fit,
 ) {
     // The timeline owns its stagger schedule; the configuration only supplies paint order
-    // names for explicit custom ranking. No config-level stagger shadows the timeline.
+    // names for explicit custom ranking. No config-level stagger shadows the timeline's.
+    val animation = configuration.animation?.timeline
     val evaluator = remember(
         plan, animation, configuration.paint.colorSpace,
         configuration.ordering.paintOrder, configuration.ordering.timing,
@@ -92,8 +94,9 @@ internal val planCache = MorphPlanCache(maxEntries = 64)
 /**
  * Compiles [from]/[to] and plans their morph, cached on two levels: prepared vectors in a
  * [java.util.WeakHashMap] keyed by ImageVector identity, and plans in a [MorphPlanCache]
- * keyed by (prepared from, prepared to, configuration). The animation is stripped from the
- * planning configuration because timelines never influence the plan — only its evaluation.
+ * keyed by (prepared from, prepared to, configuration planning key). The full [configuration]
+ * (including its timeline and diagnostics policy) is planned so the cached plan carries its
+ * resolved effects and strict effect failures surface before composition.
  */
 @Composable
 internal fun rememberPlan(
@@ -104,8 +107,7 @@ internal fun rememberPlan(
     // The planning configuration and its key are recomputed only when the configuration
     // actually changes — not on every recomposition (an animation drives one per frame).
     val planning = remember(configuration) {
-        val stripped = configuration.copy(animation = null)
-        stripped to stripped.planningKey()
+        configuration to configuration.planningKey()
     }
     return remember(from, to, planning.second) {
         val preparedFrom = prepared(from)
@@ -128,8 +130,7 @@ internal fun rememberPlan(
     configuration: MorphConfiguration,
 ): MorphPlan {
     val planning = remember(configuration) {
-        val stripped = configuration.copy(animation = null)
-        stripped to stripped.planningKey()
+        configuration to configuration.planningKey()
     }
     return remember(from, to, planning.second) {
         planCache.getOrPut(from, to, planning.second) {

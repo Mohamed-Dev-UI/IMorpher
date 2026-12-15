@@ -26,9 +26,10 @@ import com.imorpher.vectormorph.core.model.config.PairingConfig
  * always produce equal plans. Diagnostics callbacks are deliberately kept *out* of this
  * class so they never poison cache keys.
  *
- * Planning/rendering split: only [pairing] and [geometry] fields participate in
- * `planningKey()` (`vector-morph-core/.../model/PlanningKey.kt`); render/evaluation-only
- * fields never invalidate a cached plan.
+ * Planning/rendering split: [pairing], [geometry], [animation], and [diagnostics] participate
+ * in `planningKey()` (`vector-morph-core/.../model/PlanningKey.kt`) because planning resolves
+ * timeline effects and enforces the diagnostics policy; render-only fields ([paint],
+ * [ordering], [debug]) never invalidate a cached plan.
  */
 data class MorphConfiguration(
     val pairing: PairingConfig = PairingConfig(),

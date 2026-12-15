@@ -16,6 +16,7 @@ import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.MorphDebugOptions
 import com.imorpher.vectormorph.core.model.config.DebugConfig
+import com.imorpher.vectormorph.core.model.config.DiagnosticsConfig
 import com.imorpher.vectormorph.core.model.config.GeometryConfig
 import com.imorpher.vectormorph.core.model.config.OrderingConfig
 import com.imorpher.vectormorph.core.model.config.PaintConfig
@@ -382,6 +383,9 @@ fun ShowcaseState.toConfiguration(): MorphConfiguration = MorphConfiguration(
         defaultFill = fillReveal,
     ),
     animation = null,
+    // The playgrounds let a caller pair any effect with any icon. Unsupported combinations
+    // are reported as diagnostics instead of crashing the showcase at composition time.
+    diagnostics = DiagnosticsConfig.Permissive,
     debug = toDebugOptions(),
 )
 

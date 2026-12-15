@@ -12,9 +12,9 @@ import com.imorpher.vectormorph.core.plan.ResolvedEffects
  * paint pass; unsupported or partial effects are excluded here so they can never silently
  * draw nothing.
  *
- * When [resolved] is null (no timeline was planned for this pair — for example when
- * [PlanRemember] strips animation before planning), every field is null and the renderer
- * falls back to its default semantics (Forward/Start pen, [OrderingConfig.defaultFill]).
+ * When [resolved] is null (the plan was built without a timeline, e.g. a direct
+ * [com.imorpher.vectormorph.core.plan.MorphPlanner.plan] call), every field is null and the
+ * renderer falls back to its default semantics (Forward/Start pen, [OrderingConfig.defaultFill]).
  */
 internal data class AppliedEffects(
     /** The pair's applied stroke reveal, or null. */

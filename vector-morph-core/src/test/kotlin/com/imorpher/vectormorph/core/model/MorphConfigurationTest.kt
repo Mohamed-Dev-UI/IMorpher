@@ -13,6 +13,7 @@ import com.imorpher.vectormorph.core.model.config.PairingConfig
 import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -62,8 +63,6 @@ class MorphConfigurationTest {
                 timing = TimingMode.BY_COMMAND,
                 defaultFill = FillReveal.Linear(FillAxis.LEFT_TO_RIGHT),
             ),
-            animation = AnimationConfig(VectorAnimation { defaultEasing(LinearEasing) }),
-            diagnostics = DiagnosticsConfig.Permissive,
             debug = DebugConfig(showPathPoints = true),
         )
 
@@ -73,6 +72,40 @@ class MorphConfigurationTest {
             renderOnly.planningKey(),
         )
         assertNotEquals("the configs themselves differ", baseline, renderOnly)
+    }
+
+    @Test
+    fun animationAndDiagnosticsAlterThePlanKey() {
+        val baseline = MorphConfiguration.Default.planningKey()
+        val firstTimeline = MorphConfiguration.Default.copy(
+            animation = AnimationConfig(VectorAnimation {
+                defaultEasing(LinearEasing)
+                draw(StrokeReveal.OutsideIn)
+            }),
+        )
+        val secondTimeline = MorphConfiguration.Default.copy(
+            animation = AnimationConfig(VectorAnimation {
+                defaultEasing(LinearEasing)
+                draw(StrokeReveal.AlongPath(StrokeReveal.StrokeTravel.Forward, StrokeReveal.StrokeAnchor.Start))
+            }),
+        )
+        val permissive = MorphConfiguration.Default.copy(diagnostics = DiagnosticsConfig.Permissive)
+
+        assertNotEquals(
+            "planner resolves and stores timeline effects, so the timeline must key the plan",
+            baseline,
+            firstTimeline.planningKey(),
+        )
+        assertNotEquals(
+            "distinct timelines must key distinct resolved effects",
+            firstTimeline.planningKey(),
+            secondTimeline.planningKey(),
+        )
+        assertNotEquals(
+            "strict enforcement vs permissive diagnostics must not share a cached plan",
+            baseline,
+            permissive.planningKey(),
+        )
     }
 
     @Test

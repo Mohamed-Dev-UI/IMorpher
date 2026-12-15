@@ -121,13 +121,14 @@ private fun VectorAnimatorCore(
     width: Dp,
     height: Dp,
 ) {
-    val configuration = animation.configuration.copy(animation = animation.animation?.let { AnimationConfig(it) } ?: animation.configuration.animation)
+    // This player owns the timeline: the definition's animation is authoritative, so the
+    // configuration is planned with that timeline (never a stale configuration.animation).
+    val configuration = animation.configuration.copy(animation = AnimationConfig(animation.animation))
     val plan = rememberPlan(animation.vector, animation.vector, configuration)
     VectorPlanCanvas(
         plan = plan,
         progress = progress,
         configuration = configuration,
-        animation = animation.animation,
         modifier = modifier,
         contentDescription = contentDescription,
         width = width,

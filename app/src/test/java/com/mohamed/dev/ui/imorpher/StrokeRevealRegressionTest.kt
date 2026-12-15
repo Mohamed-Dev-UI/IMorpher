@@ -15,8 +15,10 @@ import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.compose.VectorAnimationDefinition
 import com.imorpher.vectormorph.compose.VectorAnimator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
-import com.mohamed.dev.ui.imorpher.icons.AdditemSolid
+import com.mohamed.dev.ui.imorpher.icons.AddCircleSolid
 import com.mohamed.dev.ui.imorpher.icons.ArrowUp1
 import com.mohamed.dev.ui.imorpher.icons.IMorpherIcons
 import java.io.File
@@ -141,10 +143,9 @@ class StrokeRevealRegressionTest {
     }
 
     @Test
-    fun fillFollowsTheRevealOnFilledIcons() {
-        // Regression: strokeReveal only gated the stroke pass, so a filled icon
-        // (AdditemSolid) stayed fully painted at draw progress 0. The fill must follow
-        // the reveal: ~invisible at 0, partially visible mid-draw, complete at 1.
+    fun fillRevealGatesFilledIcons() {
+        // Regression: a fill reveal must gate the fill pass on a fill-only icon: ~invisible
+        // at progress 0, partially visible mid-reveal, complete at 1.
         val atZero = paintedCount(renderFilled(0f, "filled-reveal-0"))
         val atHalf = paintedCount(renderFilled(0.5f, "filled-reveal-50"))
         val atOne = paintedCount(renderFilled(1f, "filled-reveal-100"))
@@ -153,17 +154,14 @@ class StrokeRevealRegressionTest {
         org.junit.Assert.assertTrue("fill must complete: $atHalf -> $atOne", atOne > atHalf + 40)
     }
 
-    /** Filled two-contour icon (AdditemSolid-like) under a stroke reveal. */
+    /** Filled two-contour icon under a directional fill reveal. */
     private fun renderFilled(progress: Float, name: String): Bitmap {
         activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         val view = ComposeView(activity)
         val animation = VectorAnimationSpec {
             allPaths {
-                strokeReveal(
-                    StrokeReveal.AlongPath(
-                        StrokeReveal.StrokeTravel.Forward,
-                        StrokeReveal.StrokeAnchor.Start,
-                    ),
+                fill(
+                    FillReveal.Linear(FillAxis.LEFT_TO_RIGHT),
                     interval = 0f..1f,
                 )
             }
@@ -171,7 +169,7 @@ class StrokeRevealRegressionTest {
         view.setContent {
             Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
                 VectorAnimator(
-                    animation = VectorAnimationDefinition(IMorpherIcons.AdditemSolid, animation),
+                    animation = VectorAnimationDefinition(IMorpherIcons.AddCircleSolid, animation),
                     progress = progress,
                     width = 96.dp,
                     height = 96.dp,

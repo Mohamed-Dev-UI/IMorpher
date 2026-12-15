@@ -11,10 +11,16 @@ import kotlinx.coroutines.withContext
 /**
  * Warms the process-wide morph plan cache off the main thread.
  *
- * Morph planning (matching, subdivision, measurement) is the only expensive path in the library;
- * precompiling known icon pairs before they are shown keeps the first animated frame on budget.
- * Warming writes into the same structural cache [MorphVector]/[MorphIcon]/[MorphingIcon] read, so
- * a later composition of the same pair is a cache hit.
+ * Morph planning (matching, subdivision, measurement, effect resolution) is the only expensive
+ * path in the library; precompiling known icon pairs before they are shown keeps the first
+ * animated frame on budget. Warming writes into the same structural cache
+ * [MorphVector]/[MorphIcon]/[MorphingIcon] read, so a later composition of the same pair is a
+ * cache hit.
+ *
+ * Warming plans with the configuration's timeline intact, so strict mode
+ * ([com.imorpher.vectormorph.core.model.config.DiagnosticsConfig.Strict]) throws
+ * [com.imorpher.vectormorph.core.validation.UnsupportedMorphEffectException] here — before
+ * composition — and never caches a rejected plan.
  */
 object MorphPrecompiler {
 
@@ -28,11 +34,10 @@ object MorphPrecompiler {
         config: MorphConfiguration = MorphConfiguration.Default,
     ) {
         withContext(Dispatchers.Default) {
-            val planningConfiguration = config.copy(animation = null)
             val preparedFrom = prepared(from)
             val preparedTo = prepared(to)
-            planCache.getOrPut(preparedFrom, preparedTo, planningConfiguration.planningKey()) {
-                MorphPlanner.plan(preparedFrom, preparedTo, planningConfiguration)
+            planCache.getOrPut(preparedFrom, preparedTo, config.planningKey()) {
+                MorphPlanner.plan(preparedFrom, preparedTo, config)
             }
         }
     }
@@ -50,26 +55,20 @@ object MorphPrecompiler {
      * cache eviction; re-warm to restore it).
      *
      * [configuration] defaults to [MorphConfiguration.Default] (source/binary compatible with
-     * the historical 2-argument call). The probe keys on [configuration]'s PLANNING fields
-     * via [com.imorpher.vectormorph.core.model.planningKey], exactly how [warm] keyed the
-     * cache — render-only fields (debug, timing, draw-order, ...) never invalidate it.
+     * the historical 2-argument call). The probe keys on [configuration]'s planning fields via
+     * [com.imorpher.vectormorph.core.model.planningKey], exactly how [warm] keyed the cache —
+     * render-only fields (debug, paint, ordering) never invalidate it.
      */
     fun isPrepared(
         from: ImageVector,
         to: ImageVector,
         configuration: MorphConfiguration = MorphConfiguration.Default,
-    ): Boolean {
-        val planningConfiguration = configuration.copy(animation = null)
-        return planCache.get(prepared(from), prepared(to), planningConfiguration.planningKey()) != null
-    }
+    ): Boolean = planCache.get(prepared(from), prepared(to), configuration.planningKey()) != null
 
     /** Test/diagnostic seam returning the warmed plan, if present. */
     internal fun planFor(
         from: ImageVector,
         to: ImageVector,
         config: MorphConfiguration = MorphConfiguration.Default,
-    ): MorphPlan? {
-        val planningConfiguration = config.copy(animation = null)
-        return planCache.get(prepared(from), prepared(to), planningConfiguration.planningKey())
-    }
+    ): MorphPlan? = planCache.get(prepared(from), prepared(to), config.planningKey())
 }

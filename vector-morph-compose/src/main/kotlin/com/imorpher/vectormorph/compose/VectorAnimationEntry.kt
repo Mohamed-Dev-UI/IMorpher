@@ -27,8 +27,10 @@ import com.imorpher.vectormorph.core.model.MotionPreference
  * A reusable single-vector animation definition.
  *
  * @param vector The ImageVector drawn (and re-drawn) at every progress value.
- * @param animation The timeline driving reveals, fills, transforms, and paint.
- * @param configuration Engine configuration for the underlying plan (matching, fallbacks…).
+ * @param animation The timeline driving reveals, fills, transforms, and paint. This player
+ *   always runs this timeline; any `configuration.animation` is overridden while playing.
+ * @param configuration Engine configuration for the underlying plan (matching, fallbacks,
+ *   diagnostics policy…); its timeline field is ignored in favour of [animation].
  */
 data class VectorAnimationDefinition(
     val vector: ImageVector,

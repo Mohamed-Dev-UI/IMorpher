@@ -632,6 +632,7 @@ class ShowcaseStateTest {
                 defaultFill = FillReveal.Sweep(startAngle = -90f, clockwise = false),
             ),
             animation = null,
+            diagnostics = com.imorpher.vectormorph.core.model.config.DiagnosticsConfig.Permissive,
             debug = null,
         )
         assertEquals(expected, configuration)

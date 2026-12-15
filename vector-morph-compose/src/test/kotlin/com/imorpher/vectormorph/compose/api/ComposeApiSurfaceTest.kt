@@ -101,7 +101,7 @@ class ComposeApiSurfaceTest {
     }
 
     @Test
-    fun morphIconAnimationParameterIsDeprecated() {
+    fun morphIconHasNoShadowingAnimationParameter() {
         // Compose mangles overload facades as `MorphIcon-<hash>`; lambdas carry `_...$lambda`.
         val methods = Class.forName("com.imorpher.vectormorph.compose.MorphIconKt")
             .declaredMethods.filter { it.name.startsWith("MorphIcon-") }
@@ -111,13 +111,10 @@ class ComposeApiSurfaceTest {
         val animationParams = methods.flatMap { method ->
             method.parameters.filter { parameter -> parameter.type == animationClass }
         }
-        assertEquals("every MorphIcon overload shadows configuration.animation", 3, animationParams.size)
-        for (parameter in animationParams) {
-            assertTrue(
-                "MorphIcon.animation is a two-home knob; it must be deprecated",
-                parameter.annotations.any { it.annotationClass.java.name == "java.lang.Deprecated" },
-            )
-        }
+        assertTrue(
+            "MorphIcon must not carry an animation parameter shadowing configuration.animation: $animationParams",
+            animationParams.isEmpty(),
+        )
     }
 }
 

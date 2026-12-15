@@ -108,7 +108,9 @@ fun FollowFillShowcase() {
     var replayKey by remember { mutableIntStateOf(0) }
     val animation = remember {
         VectorAnimationSpec {
-            allPaths {
+            // AdditemSolid has a stroked path (index 0) and a filled path (index 1); scope
+            // each effect to the path that owns the matching paint channel.
+            pathIndex(0) {
                 strokeReveal(
                     StrokeReveal.AlongPath(
                         StrokeReveal.StrokeTravel.Forward,
@@ -117,7 +119,7 @@ fun FollowFillShowcase() {
                     interval = 0f..0.65f,
                 )
             }
-            allPaths { fill(FillReveal.PathTraversal, interval = 0.35f..1f) }
+            pathIndex(1) { fill(FillReveal.PathTraversal, interval = 0.35f..1f) }
         }
     }
     ShowcaseCard {
@@ -131,7 +133,7 @@ fun FollowFillShowcase() {
                 key(replayKey) {
                     PreviewTile {
                         DrawIcon(
-                            vector = resolveIcon("AddCircleOutline"),
+                            vector = resolveIcon("AdditemSolid"),
                             animation = animation,
                             animationSpec = tween(1500),
                             contentDescription = "Follow-fill icon",

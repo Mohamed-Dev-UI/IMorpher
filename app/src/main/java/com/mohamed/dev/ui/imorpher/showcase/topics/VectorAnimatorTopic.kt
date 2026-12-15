@@ -212,7 +212,8 @@ fun FillRevealShowcase() {
                 PreviewTile {
                     VectorAnimator(
                         animation = VectorAnimationDefinition(
-                            resolveIcon("AlgorithmSolid"),
+                            // Fill-only icon: every fill reveal can apply to every path.
+                            resolveIcon("AddCircleSolid"),
                             animation,
                         ),
                         progress = playhead.value,

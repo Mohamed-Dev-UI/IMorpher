@@ -1,6 +1,16 @@
 package com.imorpher.vectormorph.core.model
 
-/** The subset of [MorphConfiguration] that influences planning. */
+import com.imorpher.vectormorph.core.animation.stableKey
+import com.imorpher.vectormorph.core.model.config.DiagnosticsConfig
+
+/**
+ * The subset of [MorphConfiguration] that influences planning.
+ *
+ * [animationKey] folds the optional timeline because planning resolves and stores each
+ * timeline effect's capability outcome and diagnostics. [diagnostics] distinguishes strict
+ * enforcement (which throws before a plan is cached) from permissive reporting; the two
+ * policies must never share a cached plan.
+ */
 data class PlanningKey(
     val pathMatching: PathMatchingStrategy,
     val startPoint: StartPointStrategy,
@@ -12,12 +22,15 @@ data class PlanningKey(
     val simplificationTolerance: Float,
     val viewportNormalization: ViewportNormalization,
     val customStartAlignments: Map<String, Float>,
+    val animationKey: Int?,
+    val diagnostics: DiagnosticsConfig,
 )
 
 /**
- * Extracts this configuration's [PlanningKey]: render- and evaluation-only fields (paint
- * order, timing, color space, default fill, timeline, diagnostics, debug) never change a
- * plan, so configs equal on this key share one cached plan.
+ * Extracts this configuration's [PlanningKey]. Paint order, timing, color space, default fill,
+ * and debug overlays never change a plan, so configs equal on this key share one cached plan.
+ * The timeline and diagnostics policy are included because the plan embeds resolved effects
+ * and plan-time strict enforcement depends on the policy.
  */
 fun MorphConfiguration.planningKey(): PlanningKey = PlanningKey(
     pathMatching = pairing.pathMatching,
@@ -30,4 +43,6 @@ fun MorphConfiguration.planningKey(): PlanningKey = PlanningKey(
     simplificationTolerance = geometry.simplificationTolerance,
     viewportNormalization = geometry.viewportNormalization,
     customStartAlignments = pairing.customStartAlignments,
+    animationKey = animation?.timeline?.stableKey(),
+    diagnostics = diagnostics,
 )

@@ -8,6 +8,7 @@ import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.config.DiagnosticsConfig
 import com.imorpher.vectormorph.core.model.config.OrderingConfig
 import com.imorpher.vectormorph.core.model.config.PairingConfig
 import com.imorpher.vectormorph.core.model.effect.FillReveal
@@ -101,6 +102,9 @@ class PathTraversalApplicationTest {
                 missingPath = MissingPathBehavior.DRAW,
             ),
             ordering = OrderingConfig(defaultFill = FillReveal.PathTraversal),
+            // The fixture is fill-only: the stroke reveal is unsupported and must be gated
+            // out without affecting the PathTraversal fill.
+            diagnostics = DiagnosticsConfig.Permissive,
         )
         val anchored = harness.renderMorph(
             from, to, 0.5f,

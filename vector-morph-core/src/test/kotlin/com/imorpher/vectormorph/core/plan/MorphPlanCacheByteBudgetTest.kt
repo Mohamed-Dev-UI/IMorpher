@@ -104,7 +104,6 @@ class MorphPlanCacheByteBudgetTest {
         val second = cache.getOrPut(
             plan.from, plan.to,
             MorphConfiguration.Default.copy(
-                diagnostics = com.imorpher.vectormorph.core.model.config.DiagnosticsConfig.Permissive,
                 paint = com.imorpher.vectormorph.core.model.config.PaintConfig(
                     colorSpace = ColorInterpolationSpace.OKLAB,
                 ),
@@ -123,6 +122,26 @@ class MorphPlanCacheByteBudgetTest {
             cache.size,
         )
         assertSame("the plan instance must be reused", first, second)
+    }
+
+    /** Plan-time effect enforcement makes animation and diagnostics policy planning-relevant. */
+    @Test
+    fun planCacheSeparatesAnimationAndDiagnosticsPolicies() {
+        val cache = MorphPlanCache()
+        val plan = planFor(triangleVector("a"), triangleVector("b"))
+
+        val strict = MorphConfiguration.Default
+        val permissive = MorphConfiguration.Default.copy(
+            diagnostics = com.imorpher.vectormorph.core.model.config.DiagnosticsConfig.Permissive,
+        )
+        cache.getOrPut(plan.from, plan.to, strict) { plan }
+        cache.getOrPut(plan.from, plan.to, permissive) { plan }
+
+        assertEquals(
+            "strict and permissive effect policies must not share one cache entry",
+            2,
+            cache.size,
+        )
     }
 
     /** Planning-relevant fields must still key distinct plans (guard against over-trimming). */
