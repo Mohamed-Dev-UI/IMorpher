@@ -96,8 +96,9 @@ data class ResolutionResult(
  * - FillReveal requires a fill channel.
  * - ClipReveal requires inherited group clip geometry.
  * - VectorEffect always applies.
- * - Paint present on only one side of the pair is [Outcome.PARTIAL]; paint absent on both
- *   sides is [Outcome.UNSUPPORTED].
+ * - Paint present on only one side of a morph pair is [Outcome.PARTIAL]; paint absent on
+ *   both sides is [Outcome.UNSUPPORTED]. On a fade pair the painted side is the only side
+ *   that renders, so a one-sided channel is [Outcome.APPLIED].
  */
 object CapabilityResolver {
 
@@ -150,10 +151,13 @@ object CapabilityResolver {
                 paths,
             )
         }
-        // Stroke on only one side of the pair: partial.
-        if (capability.stroke == ChannelCapability.FromOnly ||
-            capability.stroke == ChannelCapability.ToOnly
-        ) {
+        // Paint on only one side of a morph pair leaves the other leg unrevealed: partial.
+        // On a fade pair the painted side is the only side that renders, so the reveal is
+        // the whole story and applies.
+        if (isOneSided(capability.stroke)) {
+            if (capability.traversal == TraversalCapability.Fade) {
+                return ResolutionResult(Outcome.APPLIED, null, paths)
+            }
             return ResolutionResult(
                 Outcome.PARTIAL,
                 PartialEffect(
@@ -185,9 +189,10 @@ object CapabilityResolver {
                 paths,
             )
         }
-        if (capability.fill == ChannelCapability.FromOnly ||
-            capability.fill == ChannelCapability.ToOnly
-        ) {
+        if (isOneSided(capability.fill)) {
+            if (capability.traversal == TraversalCapability.Fade) {
+                return ResolutionResult(Outcome.APPLIED, null, paths)
+            }
             return ResolutionResult(
                 Outcome.PARTIAL,
                 PartialEffect(
@@ -222,4 +227,7 @@ object CapabilityResolver {
         }
         return ResolutionResult(Outcome.APPLIED, null, paths)
     }
+
+    private fun isOneSided(channel: ChannelCapability): Boolean =
+        channel == ChannelCapability.FromOnly || channel == ChannelCapability.ToOnly
 }

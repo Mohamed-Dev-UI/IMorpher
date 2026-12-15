@@ -107,6 +107,60 @@ class CapabilityResolverTest {
     }
 
     @Test
+    fun strokeRevealOnFadeInPairIsApplied() {
+        // FADE_IN: the target side is the only rendered side, so its stroke is the whole pair.
+        val effect: MorphEffect = StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start)
+        val result = CapabilityResolver.resolve(
+            effect = effect,
+            capability = pair(
+                stroke = ChannelCapability.ToOnly,
+                traversal = TraversalCapability.Fade,
+            ),
+        )
+        assertEquals(Outcome.APPLIED, result.outcome)
+        assertEquals(null, result.diagnostic)
+    }
+
+    @Test
+    fun strokeRevealOnOneSidedMorphPairIsPartial() {
+        val effect: MorphEffect = StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start)
+        val result = CapabilityResolver.resolve(
+            effect = effect,
+            capability = pair(
+                stroke = ChannelCapability.FromOnly,
+                traversal = TraversalCapability.Morph,
+            ),
+        )
+        assertEquals(Outcome.PARTIAL, result.outcome)
+        assertTrue(result.diagnostic is PartialEffect)
+    }
+
+    @Test
+    fun fillRevealOnFadeOutPairIsApplied() {
+        // FADE_OUT: the source side is the only rendered side, so its fill is the whole pair.
+        val effect: MorphEffect = FillReveal.Fade
+        val result = CapabilityResolver.resolve(
+            effect = effect,
+            capability = pair(
+                fill = ChannelCapability.FromOnly,
+                traversal = TraversalCapability.Fade,
+            ),
+        )
+        assertEquals(Outcome.APPLIED, result.outcome)
+        assertEquals(null, result.diagnostic)
+    }
+
+    @Test
+    fun fillRevealOnOneSidedMorphPairIsPartial() {
+        val effect: MorphEffect = FillReveal.Fade
+        val result = CapabilityResolver.resolve(
+            effect = effect,
+            capability = pair(fill = ChannelCapability.ToOnly, traversal = TraversalCapability.Morph),
+        )
+        assertEquals(Outcome.PARTIAL, result.outcome)
+    }
+
+    @Test
     fun vectorEffectIsAlwaysApplied() {
         val effect: MorphEffect = VectorEffect(transform = VectorTransform.Identity, interval = 0f..1f)
         val result = CapabilityResolver.resolve(

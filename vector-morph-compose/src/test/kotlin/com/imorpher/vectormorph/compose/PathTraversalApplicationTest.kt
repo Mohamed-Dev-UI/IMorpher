@@ -83,45 +83,39 @@ class PathTraversalApplicationTest {
     }
 
     /**
-     * The FillPass PATH_TRAVERSAL arm must resolve the effect's custom anchor:
-     * `StrokeAnchor.Custom(0.5)` steers the traversal choreography, starting the fill's
-     * reveal arc at the half-length point instead of arc 0.
+     * Regression: [FillReveal.PathTraversal] reads only its own `FILL_PROGRESS` track and
+     * never the stroke slot. Changing the stroke effect's custom anchor must not move a
+     * single pixel of the traversal fill — the two passes are independent.
      */
     @Test
-    fun pathTraversalFillHonorsStrokeEffectCustomAnchor() {
+    fun pathTraversalFillIgnoresStrokeEffectCustomAnchor() {
         val anchorHook = listOf(
             PathNode.MoveTo(21f, 2f), PathNode.LineTo(6f, 6f),
             PathNode.LineTo(2f, 20f), PathNode.LineTo(21f, 21f),
         )
         val from = harness.filled("from")
         val to = harness.filled("to", anchorHook, pathNames = listOf("stroke"))
-        val animation = anchoredDrawAnimation(StrokeReveal.StrokeAnchor.Custom(0.5f))
+        val configuration = MorphConfiguration(
+            pairing = PairingConfig(
+                fallback = FallbackStrategy.BEST_EFFORT,
+                missingPath = MissingPathBehavior.DRAW,
+            ),
+            ordering = OrderingConfig(defaultFill = FillReveal.PathTraversal),
+        )
         val anchored = harness.renderMorph(
             from, to, 0.5f,
-            configuration = MorphConfiguration(
-                pairing = PairingConfig(
-                    fallback = FallbackStrategy.BEST_EFFORT,
-                    missingPath = MissingPathBehavior.DRAW,
-                ),
-                ordering = OrderingConfig(defaultFill = FillReveal.PathTraversal),
-            ),
-            animation = animation,
+            configuration = configuration,
+            animation = anchoredDrawAnimation(StrokeReveal.StrokeAnchor.Custom(0.5f)),
         )
         val atZero = harness.renderMorph(
             from, to, 0.5f,
-            configuration = MorphConfiguration(
-                pairing = PairingConfig(
-                    fallback = FallbackStrategy.BEST_EFFORT,
-                    missingPath = MissingPathBehavior.DRAW,
-                ),
-                ordering = OrderingConfig(defaultFill = FillReveal.PathTraversal),
-            ),
+            configuration = configuration,
             animation = anchoredDrawAnimation(StrokeReveal.StrokeAnchor.Start),
         )
         val delta = BitmapAsserts.meanAbsDifference(anchored, atZero)
         assertTrue(
-            "PATH_TRAVERSAL fill must honor the stroke effect's custom anchor (stale would be exactly 0; delta=$delta)",
-            delta > 0.01f,
+            "PATH_TRAVERSAL fill must not be steered by the stroke effect's custom anchor (delta=$delta)",
+            delta < 0.001f,
         )
     }
 

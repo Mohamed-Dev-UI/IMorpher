@@ -32,6 +32,7 @@ import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.model.config.toDrawOrderStrategy
+import com.imorpher.vectormorph.core.model.effect.ClipReveal
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.model.PreparedPath
@@ -154,34 +155,6 @@ class MorphRenderer {
     /** Per-pair scratch values merging path + group overrides for the current frame. */
     private var mergedPathProps: Array<com.imorpher.vectormorph.core.animation.PathFrameValues> = emptyArray()
 
-    // reveal-config memo: [strokeRevealFor]/[fillRevealFor] scan every track and segment (and
-    // allocate reversed list views) but their answer is static for a (plan, animation) pair.
-    // The pair dispatch, the morph painter, and the missing-path painter all ask the same
-    // question, so resolve each variant once instead of per pair per frame.
-
-    /** Plan the cached reveal configs were resolved for (identity comparison). */
-    private var revealPlan: MorphPlan? = null
-
-    /** Animation the cached reveal configs were resolved for (identity comparison). */
-    private var revealAnimation: VectorAnimation? = null
-
-    /** Pair-level stroke reveal resolved with (from → to) identity, per pair index. */
-    private var pairStrokeReveals: Array<StrokeReveal?> = emptyArray()
-
-    /** Pair-level fill reveal resolved with (from → to) identity, per pair index. */
-    private var pairFillReveals: Array<FillReveal?> = emptyArray()
-
-    /**
-     * Stroke reveal resolved the way [drawMissingPathByDrawing] asks it — the appearing/
-     * disappearing side as the `to` name with no `from` name — per pair index. The side is
-     * [PathPairPlan.toPath] when present, else [PathPairPlan.fromPath], matching every
-     * missing-path call site.
-     */
-    private var missingStrokeReveals: Array<StrokeReveal?> = emptyArray()
-
-    /** Fill counterpart of [missingStrokeReveals]. */
-    private var missingFillReveals: Array<FillReveal?> = emptyArray()
-
     // render-order memo: recomputed only when the plan or the paint order changes
 
     /** Plan the cached order was computed for (identity comparison). */
@@ -232,7 +205,6 @@ class MorphRenderer {
         }
         val p = progress.coerceIn(0f, 1f)
         ensurePlanScratch(plan)
-        ensureRevealScratch(plan, config.animation?.timeline)
 
         val vw = if (plan.from.viewportWidth > 0f) plan.from.viewportWidth else 24f
         val vh = if (plan.from.viewportHeight > 0f) plan.from.viewportHeight else 24f
@@ -419,56 +391,6 @@ class MorphRenderer {
         fills.onPlanChanged()
         fromExtras = Array(plan.pairs.size) { i -> plan.pairs[i].fromOnlyContours }
         toExtras = Array(plan.pairs.size) { i -> plan.pairs[i].toOnlyContours }
-    }
-
-    /**
-     * Rebuilds the per-(plan, animation) reveal-config memo. Both inputs are immutable by
-     * contract, so identity comparison is enough; the reversed track/segment scans only rerun
-     * when the plan or the animation instance actually changes.
-     */
-    private fun ensureRevealScratch(plan: MorphPlan, animation: VectorAnimation?) {
-        if (revealPlan === plan && revealAnimation === animation) return
-        revealPlan = plan
-        revealAnimation = animation
-        val count = plan.pairs.size
-        if (pairStrokeReveals.size != count) {
-            pairStrokeReveals = arrayOfNulls(count)
-            pairFillReveals = arrayOfNulls(count)
-            missingStrokeReveals = arrayOfNulls(count)
-            missingFillReveals = arrayOfNulls(count)
-        }
-        for (i in 0 until count) {
-            val pair = plan.pairs[i]
-            val from = pair.fromPath
-            val to = pair.toPath
-            if (animation == null) {
-                pairStrokeReveals[i] = null
-                pairFillReveals[i] = null
-                missingStrokeReveals[i] = null
-                missingFillReveals[i] = null
-                continue
-            }
-            pairStrokeReveals[i] = animation.strokeEffectFor(
-                from?.name, to?.name, from?.index ?: -1, to?.index ?: -1,
-                PropKey.DRAW_PROGRESS, from?.groupNames.orEmpty(), to?.groupNames.orEmpty(),
-            )
-            pairFillReveals[i] = animation.fillEffectFor(
-                from?.name, to?.name, from?.index ?: -1, to?.index ?: -1,
-                PropKey.FILL_PROGRESS, from?.groupNames.orEmpty(), to?.groupNames.orEmpty(),
-            )
-            // The side that can appear or disappear is always `to ?: from` (see
-            // drawMissingPathByDrawing) — resolve its reveal with the missing-path
-            // argument shape, which deliberately ignores the absent side's index.
-            val missing = to ?: from
-            missingStrokeReveals[i] = animation.strokeEffectFor(
-                null, missing?.name, -1, missing?.index ?: -1,
-                PropKey.DRAW_PROGRESS, emptyList(), missing?.groupNames.orEmpty(),
-            )
-            missingFillReveals[i] = animation.fillEffectFor(
-                null, missing?.name, -1, missing?.index ?: -1,
-                PropKey.FILL_PROGRESS, emptyList(), missing?.groupNames.orEmpty(),
-            )
-        }
     }
 
     /**
@@ -880,15 +802,15 @@ class MorphRenderer {
             error("MissingPathBehavior.CUSTOM requires a custom callback that returns contours for pair ${pair.index}")
         }
         if (custom?.contours != null) {
-            drawCustomGeometry(pair, frame, p, config, vectorAlpha, alphaOverride, custom)
+            drawCustomGeometry(pair, plan, frame, p, config, vectorAlpha, alphaOverride, custom)
             return
         }
 
         when (pair.kind) {
             PairKind.MORPH -> if (config.pairing.fallback == com.imorpher.vectormorph.core.model.FallbackStrategy.DRAW_REVEAL) {
-                drawStaticSide(pair, pair.fromPath!!, frame, (1f - p) * vectorAlpha * (alphaOverride ?: 1f), config)
-                drawMissingPathByDrawing(pair, pair.toPath!!, frame, p, config, vectorAlpha * (alphaOverride ?: 1f))
-            } else drawMorphPair(pair, frame, p, config, vectorAlpha, alphaOverride)
+                drawStaticSide(pair, plan, pair.fromPath!!, frame, (1f - p) * vectorAlpha * (alphaOverride ?: 1f), config)
+                drawMissingPathByDrawing(pair, plan, pair.toPath!!, frame, p, config, vectorAlpha * (alphaOverride ?: 1f))
+            } else drawMorphPair(pair, plan, frame, p, config, vectorAlpha, alphaOverride)
             PairKind.CROSSFADE -> {
                 val a = alphaOverride ?: 1f
                 val f = pair.fromPath!!
@@ -898,22 +820,22 @@ class MorphRenderer {
                         translate(f.centroidX, f.centroidY)
                         scale(1f - 0.06f * p, 1f - 0.06f * p, pivot = Offset.Zero)
                         translate(-f.centroidX, -f.centroidY)
-                    }) { drawStaticSide(pair, f, frame, (1f - p) * vectorAlpha * a, config) }
+                    }) { drawStaticSide(pair, plan, f, frame, (1f - p) * vectorAlpha * a, config) }
                     withTransform({
                         translate(t.centroidX, t.centroidY)
                         scale(0.94f + 0.06f * p, 0.94f + 0.06f * p, pivot = Offset.Zero)
                         translate(-t.centroidX, -t.centroidY)
-                    }) { drawStaticSide(pair, t, frame, p * vectorAlpha * a, config) }
+                    }) { drawStaticSide(pair, plan, t, frame, p * vectorAlpha * a, config) }
                 } else {
-                    drawStaticSide(pair, f, frame, (1f - p) * vectorAlpha * a, config)
-                    drawStaticSide(pair, t, frame, p * vectorAlpha * a, config)
+                    drawStaticSide(pair, plan, f, frame, (1f - p) * vectorAlpha * a, config)
+                    drawStaticSide(pair, plan, t, frame, p * vectorAlpha * a, config)
                 }
             }
             PairKind.FADE_IN -> drawMissingSide(
-                pair, pair.toPath!!, frame, p, config, vectorAlpha, alphaOverride, appearing = true,
+                pair, plan, pair.toPath!!, frame, p, config, vectorAlpha, alphaOverride, appearing = true,
             )
             PairKind.FADE_OUT -> drawMissingSide(
-                pair, pair.fromPath!!, frame, p, config, vectorAlpha, alphaOverride, appearing = false,
+                pair, plan, pair.fromPath!!, frame, p, config, vectorAlpha, alphaOverride, appearing = false,
             )
         }
     }
@@ -952,6 +874,7 @@ class MorphRenderer {
      */
     private fun DrawScope.drawCustomGeometry(
         pair: PathPairPlan,
+        plan: MorphPlan,
         frame: EvaluatedFrame,
         progress: Float,
         config: MorphConfiguration,
@@ -993,10 +916,11 @@ class MorphRenderer {
         val contours = custom.contours.orEmpty()
         val drawP = props.props[PropKey.DRAW_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: progress
         val fillP = props.props[PropKey.FILL_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: progress
-        val drawCfg = props.strokeReveal
-        val fillCfg = props.fillReveal
+        val resolved = plan.resolvedEffects.getOrNull(pair.index)
+        val drawCfg = EffectApplier.stroke(resolved, props.strokeReveal)
+        val fillCfg = EffectApplier.fill(resolved, props.fillReveal) ?: config.ordering.defaultFill
+        val clipCfg = EffectApplier.clip(resolved, props.clipReveal)
         val transform = PairTransform.from(props, side, side, 0f)
-        val customStart = drawAnchorFor(config, side.name, side.name)
         withPairTransform(transform) {
             val contents: DrawScope.() -> Unit = {
                 fills.drawCustomFill(
@@ -1009,11 +933,8 @@ class MorphRenderer {
                     props = props,
                     reveal = custom.fillContours == null,
                     fillProgress = fillP,
-                    fillMode = (fillCfg ?: config.ordering.defaultFill).fillMode,
-                    fillDir = (fillCfg ?: config.ordering.defaultFill).fillDirection,
+                    fillReveal = fillCfg,
                     timing = config.ordering.timing,
-                    customStart = customStart,
-                    honorDirection = true,
                     warnings = warningSink,
                 )
                 strokes.drawCustomContours(
@@ -1024,18 +945,16 @@ class MorphRenderer {
                     strokeWidth = width,
                     side = side,
                     reveal = custom.strokeRevealContours == null,
-                    drawCfg = drawCfg,
+                    strokeReveal = drawCfg,
                     drawProgress = drawP,
-                    customStart = customStart,
                     timing = config.ordering.timing,
-                    honorDirection = true,
                     anchorCollector = if (collectDrawAnchors)
-                        debugAnchorSink(transform, drawCfg.strokeDirection) else null,
+                        debugAnchorSink(transform, drawCfg?.toDrawDirection() ?: DrawDirection.AUTO) else null,
                     warnings = warningSink,
                 )
             }
             val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
-            val clipDirection = props.clipReveal?.direction?.toDrawDirection()
+            val clipDirection = clipCfg?.direction?.toDrawDirection()
                 ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
             clips.withClipReveal(this, side.clipContours, clipProgress, clipDirection, contents)
         }
@@ -1050,6 +969,7 @@ class MorphRenderer {
      */
     private fun DrawScope.drawMorphPair(
         pair: PathPairPlan,
+        plan: MorphPlan,
         frame: EvaluatedFrame,
         globalP: Float,
         config: MorphConfiguration,
@@ -1100,22 +1020,21 @@ class MorphRenderer {
         val drawProgress = props.props[PropKey.DRAW_PROGRESS.ordinal].takeUnless { it.isNaN() }
         val fillProgress = props.props[PropKey.FILL_PROGRESS.ordinal].takeUnless { it.isNaN() }
 
-        // draw config from the DSL track (mode/start/direction for reveals); the static
-        // fallback only applies while the property is actually overridden this frame.
-        val drawCfg = props.strokeReveal
-            ?: if (drawProgress != null) pairStrokeReveals.getOrNull(pair.index) else null
-        val clipCfg = props.clipReveal
+        // Effects come from the evaluated timeline track, gated by plan-time capability
+        // resolution. Only APPLIED effects reach a paint pass; effect-less progress values
+        // fall back to the renderer defaults (Forward/AUTO pen, OrderingConfig.defaultFill).
+        // When no timeline was planned (PlanRemember strips animation), resolved is null and
+        // the evaluated effects pass through directly.
+        val resolved = plan.resolvedEffects.getOrNull(pair.index)
+        val drawCfg = EffectApplier.stroke(resolved, props.strokeReveal)
+        val clipCfg = EffectApplier.clip(resolved, props.clipReveal)
         val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
         val clipDirection = clipCfg?.direction?.toDrawDirection()
             ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
         val clipContours = clips.contoursFor(pair, f, t, morphT)
-        val fillCfg = props.fillReveal
-            ?: if (fillProgress != null) pairFillReveals.getOrNull(pair.index) else null
+        val fillCfg = EffectApplier.fill(resolved, props.fillReveal) ?: config.ordering.defaultFill
 
         val transform = PairTransform.from(props, f, t, morphT)
-        // Both passes resolve the same PathStart.CUSTOM anchor; the config maps are stable
-        // within a frame, so look it up once per pair instead of once per pass.
-        val customStart = drawAnchorFor(config, f.name, t.name)
 
         // interpolated bounds of the pair (used by reveals + pivots)
         val bMinX = lerp(f.bounds[0], t.bounds[0], morphT)
@@ -1135,8 +1054,7 @@ class MorphRenderer {
                 alpha = fillAlpha,
                 strokeWidth = strokeWidth,
                 props = props,
-                fillMode = (fillCfg ?: config.ordering.defaultFill).fillMode,
-                fillDir = (fillCfg ?: config.ordering.defaultFill).fillDirection,
+                fillReveal = fillCfg,
                 drawProgress = drawProgress,
                 fillProgress = fillProgress,
                 clipContours = clipContours,
@@ -1146,8 +1064,6 @@ class MorphRenderer {
                 fromExtras = fromExtras.getOrNull(pair.index).orEmpty(),
                 toExtras = toExtras.getOrNull(pair.index).orEmpty(),
                 timing = config.ordering.timing,
-                customStart = customStart,
-                honorDirection = true,
                 warnings = warningSink,
             )
 
@@ -1168,16 +1084,14 @@ class MorphRenderer {
                 strokeWidth = strokeWidth,
                 strokeWidthScale = strokeWidthScale,
                 props = props,
-                drawCfg = drawCfg,
+                strokeReveal = drawCfg,
                 clipContours = clipContours,
                 clipProgress = clipProgress,
                 clipDirection = clipDirection,
                 bMinX = bMinX, bMinY = bMinY, bMaxX = bMaxX, bMaxY = bMaxY,
                 drawProgress = drawProgress,
-                customStart = customStart,
                 timing = config.ordering.timing,
-                honorDirection = true,
-                anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform, drawCfg.strokeDirection) else null,
+                anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform, drawCfg.toDrawDirection()) else null,
                 warnings = warningSink,
             )
         }
@@ -1206,6 +1120,7 @@ class MorphRenderer {
      */
     private fun DrawScope.drawStaticSide(
         pair: PathPairPlan,
+        plan: MorphPlan,
         side: PreparedPath,
         frame: EvaluatedFrame,
         alpha: Float,
@@ -1228,9 +1143,11 @@ class MorphRenderer {
         val strokeAlphaOverride = props.props[PropKey.STROKE_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
         val strokeWidthOverride = props.props[PropKey.STROKE_WIDTH.ordinal].takeUnless { it.isNaN() }
         val transform = PairTransform.from(props, side, side, 0f)
+        val resolved = plan.resolvedEffects.getOrNull(pair.index)
+        val clipCfg = EffectApplier.clip(resolved, props.clipReveal)
         withPairTransform(transform) {
             val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
-            val clipDirection = props.clipReveal?.direction?.toDrawDirection()
+            val clipDirection = clipCfg?.direction?.toDrawDirection()
                 ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
             if (side.clipContours.isEmpty()) {
                 drawStaticContents(side, fillResult, strokeResult, alpha, fillAlphaOverride, strokeAlphaOverride, strokeWidthOverride)
@@ -1262,6 +1179,7 @@ class MorphRenderer {
      */
     private fun DrawScope.drawMissingSide(
         pair: PathPairPlan,
+        plan: MorphPlan,
         side: PreparedPath,
         frame: EvaluatedFrame,
         p: Float,
@@ -1270,7 +1188,6 @@ class MorphRenderer {
         alphaOverride: Float?,
         appearing: Boolean,
     ) {
-        val props = frame.pathProps[pair.index]
         val alpha = (alphaOverride ?: 1f) * vectorAlpha
         val behavior = config.pairing.missingPath
         val fade = if (appearing) p.coerceIn(0f, 1f) else (1f - p).coerceIn(0f, 1f)
@@ -1278,12 +1195,12 @@ class MorphRenderer {
         when (behavior) {
             MissingPathBehavior.DRAW -> {
                 if (appearing) {
-                    drawMissingPathByDrawing(pair, side, frame, p, config, alpha)
+                    drawMissingPathByDrawing(pair, plan, side, frame, p, config, alpha)
                 } else {
-                    drawMissingPathByDrawing(pair, side, frame, 1f - p, config, alpha)
+                    drawMissingPathByDrawing(pair, plan, side, frame, 1f - p, config, alpha)
                 }
             }
-            MissingPathBehavior.KEEP -> drawStaticSide(pair, side, frame, alpha, config)
+            MissingPathBehavior.KEEP -> drawStaticSide(pair, plan, side, frame, alpha, config)
             MissingPathBehavior.SCALE, MissingPathBehavior.COLLAPSE -> {
                 val s = when {
                     appearing && behavior == MissingPathBehavior.COLLAPSE -> popScale(p)
@@ -1295,10 +1212,10 @@ class MorphRenderer {
                     scale(s, s, pivot = Offset.Zero)
                     translate(-side.centroidX, -side.centroidY)
                 }) {
-                    drawStaticSide(pair, side, frame, alpha, config)
+                    drawStaticSide(pair, plan, side, frame, alpha, config)
                 }
             }
-            else -> drawStaticSide(pair, side, frame, alpha * fade, config)
+            else -> drawStaticSide(pair, plan, side, frame, alpha * fade, config)
         }
     }
 
@@ -1309,6 +1226,7 @@ class MorphRenderer {
      */
     private fun DrawScope.drawMissingPathByDrawing(
         pair: PathPairPlan,
+        plan: MorphPlan,
         side: PreparedPath,
         frame: EvaluatedFrame,
         globalProgress: Float,
@@ -1321,9 +1239,14 @@ class MorphRenderer {
             ?: globalProgress
         val fillProgress = props.props[PropKey.FILL_PROGRESS.ordinal].takeUnless { it.isNaN() }
             ?: globalProgress
-        // The memo resolves this side as `to ?: from`; every caller passes exactly that side.
-        val drawConfig = props.strokeReveal ?: missingStrokeReveals.getOrNull(pair.index)
-        val fillConfig = props.fillReveal ?: missingFillReveals.getOrNull(pair.index)
+        // The side that can appear or disappear is always `to ?: from`; every caller passes
+        // exactly that side. Effects come from the evaluated timeline track, gated by
+        // plan-time capability resolution; missing-path DRAW always runs the pen with the
+        // applied effect when one exists, otherwise the default semantics apply.
+        val resolved = plan.resolvedEffects.getOrNull(pair.index)
+        val drawConfig = EffectApplier.stroke(resolved, props.strokeReveal)
+        val fillConfig = EffectApplier.fill(resolved, props.fillReveal) ?: config.ordering.defaultFill
+        val clipCfg = EffectApplier.clip(resolved, props.clipReveal)
         val fillResult = animatedBrushResult(
             props.brushMode, props.primaryBrush, props.secondaryBrush, props.brushProgress,
             frame.vectorBrushMode, frame.vectorPrimaryBrush, frame.vectorSecondaryBrush, frame.vectorBrushProgress,
@@ -1338,10 +1261,9 @@ class MorphRenderer {
         val fillAlphaOverride = props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
         val strokeAlphaOverride = props.props[PropKey.STROKE_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
         val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
-        val clipDirection = props.clipReveal?.direction?.toDrawDirection()
+        val clipDirection = clipCfg?.direction?.toDrawDirection()
             ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
         val transform = PairTransform.from(props, side, side, 0f)
-        val customStart = drawAnchorFor(config, side.name, side.name)
         withPairTransform(transform) {
             // ---- fill pass
             fills.drawMissingSide(
@@ -1350,14 +1272,11 @@ class MorphRenderer {
                 result = fillResult,
                 alpha = pathAlpha * fillAlphaOverride,
                 fillProgress = fillProgress,
-                fillMode = (fillConfig ?: config.ordering.defaultFill).fillMode,
-                fillDir = (fillConfig ?: config.ordering.defaultFill).fillDirection,
+                fillReveal = fillConfig,
                 clipProgress = clipProgress,
                 clipDirection = clipDirection,
                 props = props,
                 timing = config.ordering.timing,
-                customStart = customStart,
-                honorDirection = true,
                 warnings = warningSink,
             )
             // ---- stroke pass (with reveal / pen effect)
@@ -1367,14 +1286,12 @@ class MorphRenderer {
                 result = strokeResult,
                 alpha = pathAlpha * strokeAlphaOverride,
                 drawProgress = drawProgress,
-                drawCfg = drawConfig,
+                strokeReveal = drawConfig,
                 clipProgress = clipProgress,
                 clipDirection = clipDirection,
-                customStart = customStart,
                 timing = config.ordering.timing,
-                honorDirection = true,
                 anchorCollector = if (collectDrawAnchors)
-                    debugAnchorSink(transform, drawConfig.strokeDirection) else null,
+                    debugAnchorSink(transform, drawConfig?.toDrawDirection() ?: DrawDirection.AUTO) else null,
                 warnings = warningSink,
             )
         }

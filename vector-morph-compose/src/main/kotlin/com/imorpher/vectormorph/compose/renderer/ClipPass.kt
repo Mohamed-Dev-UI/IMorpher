@@ -13,8 +13,11 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.FillMode
 import com.imorpher.vectormorph.core.model.PreparedPath
+import com.imorpher.vectormorph.core.model.effect.ClipAxis
+import com.imorpher.vectormorph.core.model.effect.ClipReveal
+import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.plan.PathPairPlan
 import com.imorpher.vectormorph.core.plan.interpolatedClipContours
 import com.imorpher.vectormorph.core.reveal.DirectionMath
@@ -30,6 +33,11 @@ import kotlin.math.min
  * geometry through [pathOf], so clip drawing never builds a path twice. Helpers take the
  * [DrawScope] explicitly (inline member extensions cannot be invoked on a dispatch receiver
  * from another class), and stay inline: the per-frame reveal lambdas must not allocate.
+ *
+ * Clip reveal input is a typed [ClipReveal] ([ClipAxis] direction). Legacy `DrawDirection`
+ * conversions stay internal. Fill reveal input is a typed [FillReveal]; [FillReveal.Linear]
+ * carries its own [FillAxis] and feather band fraction (`0f` = hard clip, `0.15f` ≈ old fixed
+ * band).
  */
 internal class ClipPass(
     /** Immutable contour geometry as a Compose [Path] (the renderer's static cache). */
@@ -83,7 +91,7 @@ internal class ClipPass(
     fun boundsOf(contours: List<ContourData>): FloatArray =
         FloatArray(4).also { boundsInto(contours, it) }
 
-    /** [boundsOf] writing into [out], so hot per-frame callers allocate nothing. */
+    /** [boundsInto] writing into [out], so hot per-frame callers allocate nothing. */
     private fun boundsInto(contours: List<ContourData>, out: FloatArray) {
         var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY
         var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY
@@ -214,18 +222,21 @@ internal class ClipPass(
      * grows from the center. Used when a stroke reveal owns the whole path — the fill
      * sweeps in behind the pen without touching the brush itself (gradients stay true).
      *
-     * Behind-the-pen sweeps are hard-edged by design; feathering applies to standalone
-     * fills, i.e. when the reveal is owned by a fill-reveal track rather than a pen:
-     * those equivalence-for-DIRECTIONAL callers pass [feather] = true, which routes the
-     * directional arm through [featheredSweep] (a gradient alpha ramp) instead of the clip.
+     * [fillReveal] names the active fill effect:
+     * - `null` or `Fade` → no clip (block runs unclipped)
+     * - `Radial` → expanding circle clip
+     * - `Linear(axis, feather)` → feather > 0 routes to [featheredSweep]; feather == 0 uses
+     *   a hard directional clip along [axis]
+     * - `Sweep(startAngle, clockwise)` → angular wedge clip from [startAngle]
+     * - `PathTraversal` → no clip (block runs unclipped; handled elsewhere)
+     *
+     * [feather] is the band fraction (0.15 ≈ old fixed band); only used by `Linear`.
      */
     internal inline fun withFillRevealClip(
         drawScope: DrawScope,
         progress: Float,
-        mode: FillMode,
-        direction: DrawDirection,
+        fillReveal: FillReveal?,
         bMinX: Float, bMinY: Float, bMaxX: Float, bMaxY: Float,
-        feather: Boolean = false,
         crossinline block: DrawScope.() -> Unit,
     ) {
         val p = progress.coerceIn(0f, 1f)
@@ -233,10 +244,10 @@ internal class ClipPass(
         if (p <= 0.003f) return
         val w = (bMaxX - bMinX).coerceAtLeast(1e-3f)
         val h = (bMaxY - bMinY).coerceAtLeast(1e-3f)
-        when {
-            mode == FillMode.DIRECTIONAL && feather ->
-                featheredSweep(drawScope, p, direction, bMinX, bMinY, bMaxX, bMaxY) { scope -> scope.block() }
-            mode == FillMode.RADIAL -> {
+        when (fillReveal) {
+            null, FillReveal.Fade -> drawScope.block()
+
+            FillReveal.Radial -> {
                 val cx = (bMinX + bMaxX) / 2f
                 val cy = (bMinY + bMaxY) / 2f
                 val r = p * (hypot(w, h) / 2f)
@@ -244,66 +255,78 @@ internal class ClipPass(
                 maskPath.addOval(Rect(cx - r, cy - r, cx + r, cy + r))
                 drawScope.clipPath(maskPath) { block() }
             }
-            mode == FillMode.SWEEP -> {
+
+            is FillReveal.Linear -> {
+                val feather = fillReveal.feather
+                if (feather > 0f) {
+                    featheredSweep(drawScope, p, fillReveal.axis, bMinX, bMinY, bMaxX, bMaxY, bandFraction = feather) { scope -> scope.block() }
+                } else {
+                    val axis = DirectionMath.axisFor(fillReveal.axis.toDrawDirection())
+                    val ax0 = bMinX + axis[0] * w; val ay0 = bMinY + axis[1] * h
+                    val ax1 = bMinX + axis[2] * w; val ay1 = bMinY + axis[3] * h
+                    val ex = ax0 + (ax1 - ax0) * p
+                    val ey = ay0 + (ay1 - ay0) * p
+                    var nx = -(ay1 - ay0); var ny = (ax1 - ax0)
+                    val nLen = hypot(nx, ny).coerceAtLeast(1e-6f)
+                    nx /= nLen; ny /= nLen
+                    val reach = hypot(w, h) * 2f
+                    maskPath.rewind()
+                    maskPath.moveTo(ex, ey)
+                    maskPath.lineTo(ex + nx * reach, ey + ny * reach)
+                    maskPath.lineTo(ex + (ax0 - ax1) * 4f + nx * reach, ey + (ay0 - ay1) * 4f + ny * reach)
+                    maskPath.lineTo(ex + (ax0 - ax1) * 4f - nx * reach, ey + (ay0 - ay1) * 4f - ny * reach)
+                    maskPath.lineTo(ex - nx * reach, ey - ny * reach)
+                    maskPath.close()
+                    drawScope.clipPath(maskPath) { block() }
+                }
+            }
+
+            is FillReveal.Sweep -> {
                 val cx = (bMinX + bMaxX) / 2f
                 val cy = (bMinY + bMaxY) / 2f
                 val r = hypot(w, h)
-                val clockwise = direction != DrawDirection.COUNTER_CLOCKWISE
+                val clockwise = fillReveal.clockwise
                 maskPath.rewind()
                 maskPath.moveTo(cx, cy)
                 maskPath.arcTo(
                     rect = Rect(cx - r, cy - r, cx + r, cy + r),
-                    startAngleDegrees = DirectionMath.sweepStartAngle(direction),
+                    startAngleDegrees = fillReveal.startAngle,
                     sweepAngleDegrees = (if (clockwise) 1f else -1f) * 360f * p,
                     forceMoveTo = false,
                 )
                 maskPath.close()
                 drawScope.clipPath(maskPath) { block() }
             }
-            mode == FillMode.FADE -> drawScope.block()
-            else -> {
-                val axis = DirectionMath.axisFor(direction)
-                val ax0 = bMinX + axis[0] * w; val ay0 = bMinY + axis[1] * h
-                val ax1 = bMinX + axis[2] * w; val ay1 = bMinY + axis[3] * h
-                val ex = ax0 + (ax1 - ax0) * p
-                val ey = ay0 + (ay1 - ay0) * p
-                var nx = -(ay1 - ay0); var ny = (ax1 - ax0)
-                val nLen = hypot(nx, ny).coerceAtLeast(1e-6f)
-                nx /= nLen; ny /= nLen
-                val reach = hypot(w, h) * 2f
-                maskPath.rewind()
-                maskPath.moveTo(ex, ey)
-                maskPath.lineTo(ex + nx * reach, ey + ny * reach)
-                maskPath.lineTo(ex + (ax0 - ax1) * 4f + nx * reach, ey + (ay0 - ay1) * 4f + ny * reach)
-                maskPath.lineTo(ex + (ax0 - ax1) * 4f - nx * reach, ey + (ay0 - ay1) * 4f - ny * reach)
-                maskPath.lineTo(ex - nx * reach, ey - ny * reach)
-                maskPath.close()
-                drawScope.clipPath(maskPath) { block() }
-            }
+
+            FillReveal.PathTraversal -> drawScope.block()
         }
     }
 
     /**
      * Paints [paintBlock] into an offscreen layer, then multiplies the destination alpha by a
      * linear ramp straddling the moving edge of a directional reveal: fully opaque behind the
-     * edge (ramp fraction 0.5), a `0.15 × axis length` band ramping down in front, fully
-     * transparent ahead. The layer composites back untouched everywhere else, and the
+     * edge (ramp fraction 0.5), a `[bandFraction] × axis length` band ramping down in front,
+     * fully transparent ahead. The layer composites back untouched everywhere else, and the
      * underlying brush is never a mask — gradients and paints stay exactly as authored.
+     *
+     * [bandFraction] is the feather band as a fraction of the axis length (`0.15f` ≈ the
+     * historical fixed band; `0f` = hard edge).
      */
     internal fun featheredSweep(
         drawScope: DrawScope,
         progress: Float,
-        direction: DrawDirection,
+        axis: FillAxis,
         bMinX: Float, bMinY: Float, bMaxX: Float, bMaxY: Float,
+        bandFraction: Float = 0.15f,
         paintBlock: (DrawScope) -> Unit,
     ) {
         val w = (bMaxX - bMinX).coerceAtLeast(1e-3f)
         val h = (bMaxY - bMinY).coerceAtLeast(1e-3f)
-        val axis = DirectionMath.axisFor(direction)
-        val ax0 = bMinX + axis[0] * w; val ay0 = bMinY + axis[1] * h
-        val ax1 = bMinX + axis[2] * w; val ay1 = bMinY + axis[3] * h
+        val axisVec = DirectionMath.axisFor(axis.toDrawDirection())
+        val ax0 = bMinX + axisVec[0] * w; val ay0 = bMinY + axisVec[1] * h
+        val ax1 = bMinX + axisVec[2] * w; val ay1 = bMinY + axisVec[3] * h
         val axisLen = hypot(ax1 - ax0, ay1 - ay0).coerceAtLeast(1e-3f)
-        val band = 0.15f * axisLen
+        val band = bandFraction * axisLen
         val ux = (ax1 - ax0) / axisLen
         val uy = (ay1 - ay0) / axisLen
         val ex = ax0 + (ax1 - ax0) * progress
@@ -331,4 +354,13 @@ internal class ClipPass(
             canvas.restore()
         }
     }
+
+}
+
+/** Converts a [ClipAxis] to its [DrawDirection] vector for clip wedge math. */
+internal fun ClipAxis.toDrawDirection(): DrawDirection = when (this) {
+    ClipAxis.LEFT_TO_RIGHT -> DrawDirection.LEFT_TO_RIGHT
+    ClipAxis.RIGHT_TO_LEFT -> DrawDirection.RIGHT_TO_LEFT
+    ClipAxis.TOP_TO_BOTTOM -> DrawDirection.TOP_TO_BOTTOM
+    ClipAxis.BOTTOM_TO_TOP -> DrawDirection.BOTTOM_TO_TOP
 }

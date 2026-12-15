@@ -16,6 +16,7 @@ import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.TimingMode
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
+import com.imorpher.vectormorph.core.model.effect.WindingDirection
 import com.imorpher.vectormorph.core.plan.ContourPairPlan
 import com.imorpher.vectormorph.core.plan.PathPairPlan
 import com.imorpher.vectormorph.core.reveal.DirectionMath
@@ -34,6 +35,10 @@ private const val START_SAMPLES = 48
  * It borrows static contour geometry through [pathOf], interpolated geometry through [morphOf]
  * (the renderer caches both, shared with the fill pass), and reveal clipping through [clips].
  * Stroke painting itself is stateless and lives in top-level [DrawScope] extensions.
+ *
+ * Reveal input is a typed [StrokeReveal] (from the timeline track or the pair's applied
+ * effect). Legacy `DrawMode`/`PathStart`/`DrawDirection` are derived internally and never
+ * cross the pass boundary.
  */
 internal class StrokePass(
     /** Reveal clipping. */
@@ -58,26 +63,6 @@ internal class StrokePass(
     /** Reversed contours for direction-ordered reveals, built once per plan. */
     private val reversedContourCache = HashMap<ContourData, ContourData>()
 
-    /**
-     * Memo for [DirectionMath.resolve]: arbitration depends only on (start, direction, mode) and
-     * is pure, while every contour of a pair — and every frame of a still-reveal — asks the same
-     * triple. The resolved anchor plus its warning list is shared instead of rebuilt per contour.
-     */
-    private var resolvedDrawKey = -1L
-    private var resolvedDraw: ResolvedDraw? = null
-
-    /** Cached [DirectionMath.resolve]; each enum has far fewer than 2^20 entries. */
-    private fun resolveDraw(start: PathStart, direction: DrawDirection, mode: DrawMode): ResolvedDraw {
-        val key = (start.ordinal.toLong() shl 40) or
-            (direction.ordinal.toLong() shl 20) or mode.ordinal.toLong()
-        val cached = resolvedDraw
-        if (cached != null && resolvedDrawKey == key) return cached
-        val result = DirectionMath.resolve(start, direction, mode)
-        resolvedDrawKey = key
-        resolvedDraw = result
-        return result
-    }
-
     /** Drops per-plan state; called when the renderer switches plans. */
     internal fun onPlanChanged() {
         reversedContourCache.clear()
@@ -91,10 +76,10 @@ internal class StrokePass(
      * revealed through [buildRevealedStrokePath] (radial reveals go through a clip instead), and
      * each side's unmatched contours fade in and out with the pair's own alphas.
      *
-     * [timing]/[honorDirection] carry the configuration's traversal policy, [customStart] the
-     * resolved `PathStart.CUSTOM` anchor, and [anchorCollector] the debug overlay's sink (null
-     * unless anchors are actually being collected, so a debug-free frame resolves geometry
-     * exactly as before).
+     * [strokeReveal] is the active typed effect (timeline track first, pair-level applied
+     * effect second, defaults last). [timing] carries the configuration's traversal policy.
+     * [anchorCollector] feeds the debug overlay's sink (null unless anchors are actually being
+     * collected, so a debug-free frame resolves geometry exactly as before).
      */
     internal fun drawMorph(
         drawScope: DrawScope,
@@ -107,15 +92,13 @@ internal class StrokePass(
         strokeWidth: Float,
         strokeWidthScale: Float? = null,
         props: PathFrameValues,
-        drawCfg: StrokeReveal?,
+        strokeReveal: StrokeReveal?,
         clipContours: List<ContourData>,
         clipProgress: Float,
         clipDirection: DrawDirection,
         bMinX: Float, bMinY: Float, bMaxX: Float, bMaxY: Float,
         drawProgress: Float?,
-        customStart: Float,
         timing: TimingMode,
-        honorDirection: Boolean,
         anchorCollector: ((anchorX: Float, anchorY: Float, travelLength: Float) -> Unit)?,
         warnings: (List<DrawResolutionWarning>) -> Unit,
     ) {
@@ -138,10 +121,10 @@ internal class StrokePass(
             }
             return
         }
-        val mode = drawCfg.strokeMode
-        val start = drawCfg.strokeStart
-        val direction = drawCfg.strokeDirection
-        val resolvedCustomStart = drawCfg.customAnchorFraction ?: customStart
+        val mode = strokeReveal.toDrawMode()
+        val start = strokeReveal.toPathStart()
+        val direction = strokeReveal.toDrawDirection()
+        val resolvedCustomStart = strokeReveal.toCustomAnchorFraction() ?: 0f
         val contourPairs = pair.contourPairs
         for (ci in contourPairs.indices) {
             val cp = contourPairs[ci]
@@ -158,10 +141,9 @@ internal class StrokePass(
                     val strokeGeometry = if (cp.from.closed && shouldReverseWinding(cp.from.windingSign, direction))
                         morphOf(pair.index, ci, cp, morphT, true) else path
                     val revealed = buildRevealedStrokePath(
-                        strokeGeometry, drawProgress, mode, start, direction, cp, resolvedCustomStart,
+                        strokeGeometry, drawProgress, strokeReveal, cp, resolvedCustomStart,
                         timing, ci, pair.contourPairs.size, max(f.totalLength, t.totalLength),
                         closed = cp.from.closed && cp.to.closed,
-                        honorDirection = honorDirection,
                         warnings = warnings,
                         anchorCollector = anchorCollector,
                     )
@@ -214,7 +196,7 @@ internal class StrokePass(
 
     /**
      * Draws one single-sided path on contour by contour with the pen effect, winding-ordered
-     * per [drawCfg]; [clipProgress]/[clipDirection] reveal the path's own inherited group clip.
+     * per [strokeReveal]; [clipProgress]/[clipDirection] reveal the path's own inherited group clip.
      * [anchorCollector] feeds the debug overlay and is null unless anchors are collected.
      */
     internal fun drawMissingSide(
@@ -223,18 +205,15 @@ internal class StrokePass(
         result: GradientInterpolator.Result,
         alpha: Float,
         drawProgress: Float,
-        drawCfg: StrokeReveal?,
+        strokeReveal: StrokeReveal?,
         clipProgress: Float,
         clipDirection: DrawDirection,
-        customStart: Float,
         timing: TimingMode,
         honorDirection: Boolean = false,
         anchorCollector: ((anchorX: Float, anchorY: Float, travelLength: Float) -> Unit)?,
         warnings: (List<DrawResolutionWarning>) -> Unit,
     ) {
-        val strokeMode = drawCfg.strokeMode
-        val strokeDirection = drawCfg.strokeDirection
-        val resolvedCustomStart = drawCfg.customAnchorFraction ?: customStart
+        val strokeDirection = strokeReveal.toDrawDirection()
         // Width/style/alpha are side constants: build the Stroke once, not per contour.
         if (result is GradientInterpolator.Result.None || side.strokeWidth <= 0f) return
         val style = Stroke(
@@ -250,7 +229,10 @@ internal class StrokePass(
             val winding = side.windingSigns.getOrNull(contourIndex) ?: 0
             val strokeSource = if (contour.closed && shouldReverseWinding(winding, strokeDirection))
                 pathOf(reversedContour(contour)) else path
-            if (strokeMode == DrawMode.RADIAL) {
+            val mode = strokeReveal.toDrawMode()
+            val start = strokeReveal.toPathStart()
+            val resolvedCustomStart = strokeReveal.toCustomAnchorFraction() ?: 0f
+            if (mode == DrawMode.RADIAL) {
                 clips.withClipReveal(drawScope, side.clipContours, clipProgress, clipDirection) {
                     clips.withRadialClip(this, side.bounds[0], side.bounds[1], side.bounds[2], side.bounds[3], drawProgress) {
                         drawScope.paintStroke(path, result, alphaTotal, style)
@@ -260,9 +242,7 @@ internal class StrokePass(
                 val revealed = buildRevealedStrokePath(
                     strokeSource,
                     drawProgress,
-                    strokeMode,
-                    drawCfg.strokeStart,
-                    strokeDirection,
+                    strokeReveal,
                     null,
                     resolvedCustomStart,
                     timing,
@@ -283,31 +263,22 @@ internal class StrokePass(
     }
 
     /**
-     * Extracts the visible portion of [source] according to [progress] and the draw mode,
-     * using arc-length measurement — constant visual speed, exact geometry. The
-     * start/direction/mode arbitration happens in [DirectionMath.resolve] inside
-     * [resolveStartFraction]; any [DrawResolutionWarning] it produces reaches [warnings]
-     * (the frame collector's callback by default).
+     * Extracts the visible portion of [source] according to [progress] and the draw mode, using
+     * arc-length measurement — constant visual speed, exact geometry. The anchor/travel/winding
+    ing arbitration happens inside [resolveStartFraction] via [DirectionMath.resolve]; any
+     * [DrawResolutionWarning] it produces reaches [warnings] (the frame collector's callback by
+     * default).
      *
-     * [honorDirection] carries `MorphConfiguration.directionTraversal == HONOR_DIRECTION`
-     * (plan rule 4): a `DrawMode.FORWARD` reveal on an **open** contour whose direction
-     * claims a travel axis ([DirectionMath.isSpatial]) samples the arc chord leaving the
-     * resolved anchor and flips to the existing `REVERSE` arm when the arc travels against
-     * that axis — the anchor is resolved once, only the traversal direction changes.
-     * Closed contours never flip here: CW/CCW stays their traversal control.
-     *
-     * [anchorCollector] feeds the debug overlay (plan rule 7) the resolved anchor — the
-     * exact point [resolveStartFraction] selected, as PathMeasure.getPosition reports it —
-     * plus a travel-arrow length sized to ≈10% of the measured contour's bounds diagonal.
-     * It is consulted only for mid-reveal windows and only when the callers supply it
-     * (debug toggles on), so resolution behavior and default pixel output are untouched.
+     * [anchorCollector] feeds the debug overlay (plan rule 7) the resolved anchor — the exact
+     * point [resolveStartFraction] selected, as PathMeasure.getPosition reports it — plus a
+     * travel-arrow length sized to ≈10% of the measured contour's bounds diagonal. It is
+     * consulted only for mid-reveal windows and only when the callers supply it (debug toggles
+     * on), so resolution behavior and default pixel output are untouched.
      */
     internal fun buildRevealedStrokePath(
         source: Path,
         progress: Float,
-        mode: DrawMode,
-        start: PathStart,
-        direction: DrawDirection,
+        strokeReveal: StrokeReveal?,
         cp: ContourPairPlan?,
         customStartFraction: Float = 0f,
         timingMode: TimingMode = TimingMode.UNIFORM,
@@ -320,6 +291,11 @@ internal class StrokePass(
         honorDirection: Boolean = false,
         anchorCollector: ((anchorX: Float, anchorY: Float, travelLength: Float) -> Unit)? = null,
     ): Path {
+        val mode = strokeReveal.toDrawMode()
+        val start = strokeReveal.toPathStart()
+        val direction = strokeReveal.toDrawDirection()
+        val effectiveCustomStart = customStartFraction.coerceIn(0f, 1f)
+
         measure.setPath(source, false)
         val len = measure.length
         strokePath.rewind()
@@ -341,7 +317,7 @@ internal class StrokePass(
         // starting arc fraction: precomputed anchor fractions live on the prepared paths;
         // for morph contours we resolve the anchor from the interpolated geometry.
         val startFrac = resolveStartFraction(
-            source, measure, len, start, direction, mode, customStartFraction, warnings,
+            source, measure, len, start, direction, mode, effectiveCustomStart, warnings,
         )
         val s = startFrac * len
 
@@ -366,18 +342,11 @@ internal class StrokePass(
             }
         }
 
-        // HONOR_DIRECTION (start/direction coordination plan rule 4): under LEGACY a
-        // FORWARD reveal follows the contour's own point order, which can run against
-        // the requested travel axis. Sample the arc chord leaving the anchor — one eighth
-        // of the contour length, taken to the contour end without wrapping open contours —
-        // and dot it against the axis' travel vector (axis[2]-axis[0], axis[3]-axis[1]).
-        // Negative dot ⇒ reveal through the existing REVERSE arm's segment machinery
-        // (same anchor, same windowing); positive/zero (including the degenerate chord at
-        // an anchor sitting on the contour's end) keep FORWARD as today. Winding-addressed
-        // directions never reach this branch (DirectionMath.isSpatial excludes them), so
-        // shouldReverseWinding's outcome is untouched — LEGACY and every non-FORWARD mode
-        // ignore the sign entirely. Open contours only: rule 4 scopes traversal-honoring
-        // to open contours; on closed contours CW/CCW remains the traversal control.
+        // HONOR_DIRECTION (start/direction coordination plan rule 4): under a FORWARD reveal
+        // on an open contour whose direction claims a travel axis, sample the arc chord
+        // leaving the anchor and flip to REVERSE when the arc travels against that axis.
+        // Winding-addressed travels never reach this branch (DirectionMath.isSpatial excludes
+        // them), so shouldReverseWinding's outcome is untouched. Open contours only.
         val effectiveMode = if (
             honorDirection && mode == DrawMode.FORWARD &&
             DirectionMath.isSpatial(direction) && !closed
@@ -400,20 +369,10 @@ internal class StrokePass(
                 if (end <= len) {
                     measure.getSegment(s, end, strokePath, true)
                 } else if (s >= len - 1e-3f) {
-                    // Anchor sits at the contour end: only the wrap leg exists. Calling
-                    // getSegment with a zero-length range can still emit a stray moveTo,
-                    // so skip straight to the wrap leg with its own moveTo.
                     measure.getSegment(0f, end - len, strokePath, true)
                 } else {
-                    // When the anchor sits at the contour end the first leg produces nothing;
-                    // the follow-up leg must then open its own contour or Android implicitly
-                    // starts it at (0,0) and paints a stray line from the canvas origin.
                     val opened = measure.getSegment(s, len, strokePath, true)
                     if (opened) {
-                        // Legs may continue each other only on a CLOSED contour: on an
-                        // open one the continuation draws a straight connector between
-                        // the two open ends (e.g. linking a chevron's feet), inventing
-                        // geometry the icon never had.
                         measure.getSegment(0f, end - len, strokePath, !opened || !closed)
                     } else {
                         measure.getSegment(0f, end - len, strokePath, true)
@@ -421,42 +380,30 @@ internal class StrokePass(
                 }
             }
             DrawMode.REVERSE -> {
-                // draws from the start anchor backwards
                 val begin = s - p * len
                 if (begin >= 0f) {
                     measure.getSegment(begin, s, strokePath, true)
                 } else if (s <= 1e-3f) {
-                    // Anchor sits at the contour start: only the wrap leg exists.
                     measure.getSegment(len + begin, len, strokePath, true)
                 } else {
-                    // The visible arc walks backwards from the anchor: [0..s], then through
-                    // the wrap, [len+begin..len]. Drawing the wrap leg FIRST lets the second
-                    // leg continue from the wrap point (len == contour start) with no moveTo
-                    // on a CLOSED contour — appending it after [0..s] joins the legs in path
-                    // order and paints a straight chord across the gap (verified by pixel
-                    // probe: ~500 interior pixels on a closed circle at p=0.55). Open
-                    // contours keep the two arcs as separate sub-paths instead.
                     val wrapped = measure.getSegment(len + begin, len, strokePath, true)
                     measure.getSegment(0f, s, strokePath, !wrapped || !closed)
                 }
             }
             DrawMode.CENTER_OUT -> {
-                // grows from the start anchor outwards in both directions
                 val half = p * len / 2f
                 if (half * 2f >= len) return source
                 val lo = s - half
                 val hi = s + half
                 when {
-                    hi <= lo -> Unit // degenerate window: nothing to draw yet
+                    hi <= lo -> Unit
                     lo >= 0f && hi <= len -> measure.getSegment(lo, hi, strokePath, true)
                     lo < 0f -> {
-                        // wraps the contour start: [len+lo..len] then [0..hi], joined at the wrap
                         val opened = if (len + lo >= len - 1e-3f) false else
                             measure.getSegment(len + lo, len, strokePath, true)
                         if (hi > 1e-3f) measure.getSegment(0f, hi, strokePath, !opened || !closed)
                     }
                     else -> {
-                        // wraps the contour end: [lo..len] then [0..hi-len], joined at the wrap
                         val opened = if (lo >= len - 1e-3f) false else
                             measure.getSegment(lo, len, strokePath, true)
                         if (hi - len > 1e-3f) measure.getSegment(0f, hi - len, strokePath, !opened || !closed)
@@ -464,7 +411,6 @@ internal class StrokePass(
                 }
             }
             DrawMode.OUTSIDE_IN -> {
-                // both ends draw towards the anchor; the two arcs stay separate contours
                 val quarter = p * len / 2f
                 measure.getSegment(0f, quarter, strokePath, true)
                 measure.getSegment(len - quarter, len, strokePath, true)
@@ -478,9 +424,7 @@ internal class StrokePass(
     /**
      * Resolves where the "pen" starts: the arc fraction nearest the resolved anchor (or the
      * literal `0`/`1`/`0.5` values for START/END/CENTER). Anchor arbitration is delegated to
-     * [DirectionMath.resolve] so `start` and `direction` follow one precedence contract:
-     * an explicit [PathStart] wins over the direction, `AUTO` derives from the direction
-     * table, and any contradiction lands in the frame's warning collector via [warnings].
+     * [DirectionMath.resolve] so `start` and `direction` follow one precedence contract.
      */
     private fun resolveStartFraction(
         source: Path,
@@ -493,25 +437,17 @@ internal class StrokePass(
         warnings: (List<DrawResolutionWarning>) -> Unit,
     ): Float {
         if (start == PathStart.CUSTOM) return customStartFraction.coerceIn(0f, 1f)
-        val resolved = resolveDraw(start, direction, mode)
+        val resolved = DirectionMath.resolve(start, direction, mode)
         warnings(resolved.warnings)
         val resolvedStart = resolved.anchor
-        // Target Contract rule 3 (start/direction coordination plan): an explicit START
-        // anchors literal arc position 0 of the normalized contour regardless of direction.
-        // The old direction-derived behavior of the START default is reachable through the
-        // AUTO sentinel only (e.g. AUTO direction → TOP_LEFT anchor).
         if (resolvedStart == PathStart.START) return 0f
         if (resolvedStart == PathStart.END) return 1f
         if (resolvedStart == PathStart.CENTER) return 0.5f
 
-        // Approximate the requested geometric anchor on the measured, normalized path.
         val samples = START_SAMPLES
         var best = 0f
         var bestD = Float.MAX_VALUE
 
-        // anchor in path space comes from direction (TOP_RIGHT_TO_BOTTOM_LEFT etc.) —
-        // resolve against the measured path bounds. Sample once and keep the positions:
-        // the nearest-point pass below reads them instead of walking the path again.
         var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE
         var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
         for (i in 0..samples) {
@@ -568,9 +504,8 @@ internal class StrokePass(
         strokeWidth: Float,
         side: PreparedPath,
         reveal: Boolean,
-        drawCfg: StrokeReveal?,
+        strokeReveal: StrokeReveal?,
         drawProgress: Float,
-        customStart: Float,
         timing: TimingMode,
         honorDirection: Boolean = false,
         anchorCollector: ((anchorX: Float, anchorY: Float, travelLength: Float) -> Unit)?,
@@ -582,13 +517,12 @@ internal class StrokePass(
             join = side.strokeLineJoin,
             miter = side.strokeLineMiter,
         )
-        val direction = drawCfg.strokeDirection
-        val resolvedCustomStart = drawCfg.customAnchorFraction ?: customStart
+        val direction = strokeReveal.toDrawDirection()
+        val resolvedCustomStart = strokeReveal.toCustomAnchorFraction() ?: 0f
         for (contour in contours) {
             val path = pathOf(contour)
             val shown = if (!reveal) path else buildRevealedStrokePath(
-                path, drawProgress, drawCfg.strokeMode, drawCfg.strokeStart,
-                direction, null, resolvedCustomStart, timing,
+                path, drawProgress, strokeReveal, null, resolvedCustomStart, timing,
                 warnings = warnings,
                 honorDirection = honorDirection,
                 anchorCollector = anchorCollector,
@@ -608,6 +542,66 @@ internal class StrokePass(
         DrawDirection.COUNTER_CLOCKWISE -> windingSign > 0
         else -> false
     }
+
+    // ------------------------------------------------------------------ typed effect → legacy geometry
+
+    /** Maps a typed [StrokeReveal] to the legacy [DrawMode] the reveal machinery consumes. */
+    private fun StrokeReveal?.toDrawMode(): DrawMode = when (this) {
+        null -> DrawMode.FORWARD
+        StrokeReveal.OutsideIn -> DrawMode.OUTSIDE_IN
+        is StrokeReveal.AlongPath -> when (travel) {
+            StrokeReveal.StrokeTravel.Forward -> DrawMode.FORWARD
+            StrokeReveal.StrokeTravel.Reverse -> DrawMode.REVERSE
+            is StrokeReveal.StrokeTravel.CenterOut -> DrawMode.CENTER_OUT
+            is StrokeReveal.StrokeTravel.Winding -> DrawMode.FORWARD
+        }
+    }
+
+    /** Maps a typed [StrokeReveal] to the legacy [PathStart] anchor. */
+    private fun StrokeReveal?.toPathStart(): PathStart = when (this) {
+        null, StrokeReveal.OutsideIn -> PathStart.AUTO
+        is StrokeReveal.AlongPath -> {
+            val anch = anchor
+            when (anch) {
+                StrokeReveal.StrokeAnchor.Start -> PathStart.START
+                StrokeReveal.StrokeAnchor.End -> PathStart.END
+                StrokeReveal.StrokeAnchor.Center -> PathStart.CENTER
+                is StrokeReveal.StrokeAnchor.Corner -> when (anch.corner) {
+                    StrokeReveal.Corner.TOP_LEFT -> PathStart.TOP_LEFT
+                    StrokeReveal.Corner.TOP_RIGHT -> PathStart.TOP_RIGHT
+                    StrokeReveal.Corner.BOTTOM_LEFT -> PathStart.BOTTOM_LEFT
+                    StrokeReveal.Corner.BOTTOM_RIGHT -> PathStart.BOTTOM_RIGHT
+                }
+                is StrokeReveal.StrokeAnchor.Edge -> when (anch.edge) {
+                    StrokeReveal.Edge.LEFT -> PathStart.LEFT
+                    StrokeReveal.Edge.RIGHT -> PathStart.RIGHT
+                    StrokeReveal.Edge.TOP -> PathStart.TOP
+                    StrokeReveal.Edge.BOTTOM -> PathStart.BOTTOM
+                }
+                is StrokeReveal.StrokeAnchor.Custom -> PathStart.CUSTOM
+            }
+        }
+    }
+
+    /** The effect's own pen-anchor fraction, or null to fall back to the caller default. */
+    private fun StrokeReveal?.toCustomAnchorFraction(): Float? = (this as? StrokeReveal.AlongPath)?.anchor
+        ?.let { it as? StrokeReveal.StrokeAnchor.Custom }
+        ?.arcFraction
+}
+
+/** Maps a typed [StrokeReveal] to the legacy [DrawDirection] travel vector. */
+internal fun StrokeReveal?.toDrawDirection(): DrawDirection = when (this) {
+    is StrokeReveal.AlongPath -> {
+        val trav = travel
+        when (trav) {
+            is StrokeReveal.StrokeTravel.Winding -> when (trav.direction) {
+                WindingDirection.CLOCKWISE -> DrawDirection.CLOCKWISE
+                WindingDirection.COUNTER_CLOCKWISE -> DrawDirection.COUNTER_CLOCKWISE
+            }
+            else -> DrawDirection.AUTO
+        }
+    }
+    else -> DrawDirection.AUTO
 }
 
 /** Strokes [path] with the resolved paint (one draw for interpolated, two for a crossfade). */
@@ -633,18 +627,3 @@ private fun DrawScope.drawPathP(path: Path, brush: Brush, alpha: Float, style: S
     if (alpha <= 0.003f) return
     drawPath(path, brush, alpha = alpha.coerceIn(0f, 1f), style = style)
 }
-
-/**
- * Resolves the custom pen anchor for one stroke-reveal site from
- * [com.imorpher.vectormorph.core.model.config.PairingConfig.customStartAlignments], with the
- * same `from`-then-`to` name precedence at every site. The static single-path sites pass
- * their own path name for both legs.
- *
- * Transitional: once the renderer consumes resolved [MorphEffect] applications (Task 6),
- * pen anchors arrive as [com.imorpher.vectormorph.core.model.effect.StrokeReveal.AlongPath]
- * anchors and this helper disappears.
- */
-internal fun drawAnchorFor(config: MorphConfiguration, fromName: String, toName: String): Float =
-    config.pairing.customStartAlignments[fromName]
-        ?: config.pairing.customStartAlignments[toName]
-        ?: 0f
