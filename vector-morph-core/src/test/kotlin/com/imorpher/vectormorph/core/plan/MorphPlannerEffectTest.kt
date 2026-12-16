@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.unit.dp
+import com.imorpher.vectormorph.core.animation.CustomVectorAnimation
 import com.imorpher.vectormorph.core.animation.VectorAnimation
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.MorphConfiguration
@@ -12,6 +13,12 @@ import com.imorpher.vectormorph.core.model.config.AnimationConfig
 import com.imorpher.vectormorph.core.model.config.DiagnosticsConfig
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeAnchor
+import com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeTravel
+import com.imorpher.vectormorph.core.validation.NoTargets
+import com.imorpher.vectormorph.core.validation.Outcome
+import com.imorpher.vectormorph.core.validation.PartialEffect
+import com.imorpher.vectormorph.core.validation.ShadowedEffect
 import com.imorpher.vectormorph.core.validation.UnsupportedEffect
 import com.imorpher.vectormorph.core.validation.UnsupportedMorphEffectException
 import org.junit.Assert.assertEquals
@@ -128,6 +135,141 @@ class MorphPlannerEffectTest {
             2,
             plan.resolvedEffects.single().appliedEffects.size,
         )
+    }
+
+    @Test
+    fun strictModeThrowsOnNoTargets() {
+        val both = VectorCompiler.compile(bothVector("both", "outline" to triangle()))
+        val animation = VectorAnimation {
+            path("missing") {
+                strokeReveal(
+                    StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start),
+                    interval = 0f..1f,
+                )
+            }
+        }
+        val config = MorphConfiguration.Default.copy(
+            diagnostics = DiagnosticsConfig.Strict,
+            animation = AnimationConfig(timeline = animation),
+        )
+        var threw = false
+        try {
+            MorphPlanner.plan(both, both, config)
+        } catch (e: UnsupportedMorphEffectException) {
+            threw = true
+        }
+        assertTrue("strict mode throws NoTargets when a declared scope matches no pair", threw)
+    }
+
+    @Test
+    fun permissiveRecordsNoTargetsWhenDeclaredPathMissing() {
+        val both = VectorCompiler.compile(bothVector("both", "outline" to triangle()))
+        val animation = VectorAnimation {
+            path("missing") {
+                strokeReveal(
+                    StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start),
+                    interval = 0f..1f,
+                )
+            }
+        }
+        val config = MorphConfiguration.Default.copy(
+            diagnostics = DiagnosticsConfig.Permissive,
+            animation = AnimationConfig(timeline = animation),
+        )
+        val plan = MorphPlanner.plan(both, both, config)
+        assertTrue(
+            "permissive records a NoTargets diagnostic for an unmatched scope",
+            plan.diagnostics.any { it is NoTargets },
+        )
+    }
+
+    @Test
+    fun permissiveRecordsShadowedEffectOnOverlappingIntervals() {
+        val both = VectorCompiler.compile(bothVector("both", "outline" to triangle()))
+        val animation = VectorAnimation {
+            path("outline") {
+                draw(
+                    StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start),
+                    interval = 0f..0.6f,
+                )
+                draw(
+                    StrokeReveal.AlongPath(StrokeTravel.Reverse, StrokeAnchor.End),
+                    interval = 0.4f..1f,
+                )
+            }
+        }
+        val config = MorphConfiguration.Default.copy(
+            diagnostics = DiagnosticsConfig.Permissive,
+            animation = AnimationConfig(timeline = animation),
+        )
+        val plan = MorphPlanner.plan(both, both, config)
+        assertTrue(
+            "records a shadowed-effect diagnostic for overlapping reveal intervals",
+            plan.diagnostics.any { it is ShadowedEffect },
+        )
+    }
+
+    @Test
+    fun crossPairPartialUpgradesUnsupportedToPartial() {
+        // Pair "a" has stroke on both sides (applies); pair "b" has no stroke (unsupported).
+        // The same AllPaths stroke reveal targets both → cross-pair partial.
+        val from = ImageVector.Builder("cross", 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(
+                pathData = triangle(),
+                fill = SolidColor(Color.Black),
+                stroke = SolidColor(Color.Black),
+                name = "a",
+            )
+            addPath(
+                pathData = triangle(),
+                fill = SolidColor(Color.Black),
+                name = "b",
+            )
+        }.build()
+        val target = from
+        val preparedFrom = VectorCompiler.compile(from)
+        val preparedTo = VectorCompiler.compile(target)
+        val animation = VectorAnimation {
+            allPaths {
+                draw(
+                    StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start),
+                    interval = 0f..1f,
+                )
+            }
+        }
+        val config = MorphConfiguration.Default.copy(
+            diagnostics = DiagnosticsConfig.Permissive,
+            animation = AnimationConfig(timeline = animation),
+        )
+        val plan = MorphPlanner.plan(preparedFrom, preparedTo, config)
+        val pairB = plan.resolvedEffects.first { it.pairPaths.contains("b") }
+        assertTrue("pair b is partial, not unsupported", pairB.applications.all { it.outcome != Outcome.UNSUPPORTED })
+        assertTrue("cross-pair partial diagnostic recorded", plan.diagnostics.any { it is PartialEffect })
+        assertTrue("no fatal outcome after cross-pair upgrade", plan.resolvedEffects.none { it.hasFatal })
+    }
+
+    @Test
+    fun customizerDelegatesAllEffects() {
+        val both = VectorCompiler.compile(bothVector("both", "outline" to triangle()))
+        val animation = VectorAnimation {
+            customAnimation(CustomVectorAnimation { null })
+            path("outline") {
+                strokeReveal(
+                    StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start),
+                    interval = 0f..1f,
+                )
+            }
+        }
+        val config = MorphConfiguration.Default.copy(
+            diagnostics = DiagnosticsConfig.Strict,
+            animation = AnimationConfig(timeline = animation),
+        )
+        val plan = MorphPlanner.plan(both, both, config)
+        assertTrue(
+            "effect delegated to customizer, not rejected as unsupported",
+            plan.resolvedEffects.any { it.applications.any { it.outcome == Outcome.DELEGATED } },
+        )
+        assertTrue("delegated is not fatal under strict", plan.resolvedEffects.all { !it.hasFatal })
     }
 
     // ------------------------------------------------------------------ fixtures

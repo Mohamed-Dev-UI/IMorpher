@@ -5,6 +5,7 @@ import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.MorphEffect
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.model.effect.VectorEffect
+import com.imorpher.vectormorph.core.validation.CustomDelegated
 import com.imorpher.vectormorph.core.validation.MorphDiagnostic
 import com.imorpher.vectormorph.core.validation.PartialEffect
 import com.imorpher.vectormorph.core.validation.UnsupportedEffect
@@ -108,6 +109,19 @@ object CapabilityResolver {
      */
     fun resolve(effect: MorphEffect, capability: PairCapability): ResolutionResult {
         val paths = capability.paths
+        // A custom callback owns this pair's geometry/paint: every configured effect is
+        // delegated to it rather than resolved against structural capabilities.
+        if (capability.custom) {
+            return ResolutionResult(
+                Outcome.DELEGATED,
+                CustomDelegated(
+                    message = "custom animation owns this pair; effect delegated to the customizer",
+                    effect = effect,
+                    paths = paths,
+                ),
+                paths,
+            )
+        }
         return when (effect) {
             is StrokeReveal -> resolveStrokeReveal(effect, capability, paths)
             is FillReveal -> resolveFillReveal(effect, capability, paths)
@@ -211,6 +225,17 @@ object CapabilityResolver {
         capability: PairCapability,
         paths: List<String>,
     ): ResolutionResult {
+        if (capability.clip == ClipCapability.Custom) {
+            return ResolutionResult(
+                Outcome.DELEGATED,
+                CustomDelegated(
+                    message = "clip geometry is owned by a custom animation; clip reveal delegated to the customizer",
+                    effect = effect,
+                    paths = paths,
+                ),
+                paths,
+            )
+        }
         if (capability.clip == ClipCapability.None) {
             return ResolutionResult(
                 Outcome.UNSUPPORTED,

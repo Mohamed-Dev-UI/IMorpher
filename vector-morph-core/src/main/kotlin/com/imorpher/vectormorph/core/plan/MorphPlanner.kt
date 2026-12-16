@@ -35,8 +35,11 @@ import com.imorpher.vectormorph.core.validation.ClipCapability
 import com.imorpher.vectormorph.core.validation.ContourCapability
 import com.imorpher.vectormorph.core.validation.MorphDiagnostic
 import com.imorpher.vectormorph.core.validation.MorphValidator
+import com.imorpher.vectormorph.core.validation.NoTargets
 import com.imorpher.vectormorph.core.validation.Outcome
 import com.imorpher.vectormorph.core.validation.PairCapability
+import com.imorpher.vectormorph.core.validation.PartialEffect
+import com.imorpher.vectormorph.core.validation.ShadowedEffect
 import com.imorpher.vectormorph.core.validation.TraversalCapability
 import com.imorpher.vectormorph.core.validation.UnsupportedMorphEffectException
 import kotlin.math.abs
@@ -174,6 +177,24 @@ object MorphPlanner {
         if (config.diagnostics == DiagnosticsConfig.Strict) {
             for (resolved in resolvedEffects) {
                 resolved.strictFailure(scope(resolved, pairs, matches))?.let { throw it }
+            }
+            // Plan-level NoTargets: a declared timeline scope matched no resolved pair. There
+            // is no pair to attach a per-pair ResolvedEffects to, so throw here.
+            val noTargets = diagnostics.filterIsInstance<NoTargets>()
+            if (noTargets.isNotEmpty()) {
+                val paths = noTargets.flatMap { it.paths }.distinct()
+                throw UnsupportedMorphEffectException(
+                    effect = null,
+                    scope = "timeline",
+                    paths = paths,
+                    required = "a target that matches at least one path pair",
+                    alternative = null,
+                    message = buildString {
+                        append("Unsupported morph effect: a declared timeline scope has no matching pair")
+                        if (paths.isNotEmpty()) append(" (paths: ").append(paths.joinToString()).append(')')
+                        append(". Requires: a target that matches at least one path pair.")
+                    },
+                )
             }
         }
 
@@ -693,24 +714,184 @@ object MorphPlanner {
         matches: List<PathMatch>,
         timeline: VectorAnimation,
     ): Pair<List<com.imorpher.vectormorph.core.plan.ResolvedEffects>, List<MorphDiagnostic>> {
-        val resolved = ArrayList<com.imorpher.vectormorph.core.plan.ResolvedEffects>(pairs.size)
+        val customOwns = timeline.customizer != null
+        // Raw per-pair resolutions, kept as triples so cross-pair aggregation can upgrade
+        // per-pair UNSUPPORTED to PARTIAL when the same effect applies on another pair.
+        val raw = ArrayList<ArrayList<Triple<MorphEffect, Outcome, MorphDiagnostic?>>>()
         val diagnostics = ArrayList<MorphDiagnostic>()
         for ((index, pair) in pairs.withIndex()) {
-            val capability = buildPairCapability(pair)
+            val capability = buildPairCapability(pair, customOwns)
             val effects = effectsForPair(timeline, matches[index])
             val pairResolved = com.imorpher.vectormorph.core.plan.ResolvedEffects.resolve(
                 pairIndex = index,
                 capability = capability,
                 effects = effects,
             )
-            resolved += pairResolved
+            raw.add(
+                ArrayList(
+                    pairResolved.applications.map {
+                        Triple(it.effect, it.outcome, it.diagnostic)
+                    },
+                ),
+            )
             diagnostics += pairResolved.diagnostics
         }
-        return resolved to diagnostics
+
+        // Cross-pair partial + plan-level NoTargets + ShadowedEffect diagnostics.
+        val (upgraded, crossPairDiagnostics) = aggregateCrossPairPartial(raw)
+        diagnostics += crossPairDiagnostics
+        diagnostics += noTargetsDiagnostics(timeline, pairs)
+        diagnostics += shadowedEffectDiagnostics(timeline, pairs)
+
+        return pairs.withIndex().map { (index, pair) ->
+            val applications = upgraded[index].map {
+                com.imorpher.vectormorph.core.plan.ResolvedEffect(it.first, it.second, it.third)
+            }
+            com.imorpher.vectormorph.core.plan.ResolvedEffects(
+                pairIndex = index,
+                pairPaths = buildList {
+                    pair.fromPath?.name?.let { add(it) }
+                    pair.toPath?.name?.let { if (it !in this) add(it) }
+                },
+                applications = applications,
+            )
+        } to diagnostics
+    }
+
+    /**
+     * Upgrades per-pair UNSUPPORTED→PARTIAL when the same effect is APPLIED on another
+     * pair (cross-pair partial — warning, never fatal), and records a [PartialEffect]
+     * diagnostic for each upgraded pair.
+     */
+    private fun aggregateCrossPairPartial(
+        raw: List<ArrayList<Triple<MorphEffect, Outcome, MorphDiagnostic?>>>,
+    ): Pair<List<List<Triple<MorphEffect, Outcome, MorphDiagnostic?>>>, List<MorphDiagnostic>> {
+        val diagnostics = ArrayList<MorphDiagnostic>()
+        val upgraded = raw.map { it.toMutableList() }
+        // Group every (pairIndex, appIndex) resolution by its effect.
+        val byEffect = raw.flatMapIndexed { pairIndex, apps ->
+            apps.mapIndexed { appIndex, triple -> triple to (pairIndex to appIndex) }
+        }.groupBy { it.first.first }
+        for ((effect, entries) in byEffect) {
+            if (entries.size < 2) continue
+            val outcomes = entries.map { it.first.second }.toSet()
+            val appliesSomewhere = outcomes.contains(Outcome.APPLIED)
+            val failsSomewhere =
+                outcomes.contains(Outcome.UNSUPPORTED) || outcomes.contains(Outcome.NO_TARGETS)
+            if (!appliesSomewhere || !failsSomewhere) continue
+            for ((triple, pairApp) in entries) {
+                val (pairIndex, appIndex) = pairApp
+                if (triple.second == Outcome.UNSUPPORTED || triple.second == Outcome.NO_TARGETS) {
+                    val prior = triple.third
+                    val partial = PartialEffect(
+                        message =
+                            "effect $effect applies to some pairs but is skipped on this pair (no matching capability); " +
+                                "it still applies on the morphable pairs",
+                        effect = triple.first,
+                        paths = prior?.paths ?: emptyList(),
+                    )
+                    upgraded[pairIndex][appIndex] = Triple(triple.first, Outcome.PARTIAL, partial)
+                    diagnostics += partial
+                }
+            }
+        }
+        return upgraded to diagnostics
+    }
+
+    /** Declared timeline scopes that match zero resolved pairs become plan-level [NoTargets]. */
+    private fun noTargetsDiagnostics(
+        timeline: VectorAnimation,
+        pairs: List<PathPairPlan>,
+    ): List<MorphDiagnostic> {
+        val diagnostics = ArrayList<MorphDiagnostic>()
+        val declared = mutableSetOf<Pair<AnimationTarget, PropKey>>()
+        for (track in timeline.tracks) {
+            if (track.segments.any { it.reveal != null }) {
+                declared.add(track.target to track.prop)
+            }
+        }
+        for ((target, prop) in declared) {
+            if (pairs.none { targetMatchesPair(target, it) }) {
+                diagnostics += NoTargets(
+                    message =
+                        "timeline declares ${prop.name} on $target but no resolved pair matches that scope; " +
+                            "the effect has no target to apply to",
+                    effect = null,
+                    paths = emptyList(),
+                )
+            }
+        }
+        return diagnostics
+    }
+
+    /** Whether [target] matches at least one path in [pair]. */
+    private fun targetMatchesPair(target: AnimationTarget, pair: PathPairPlan): Boolean =
+        when (target) {
+            AnimationTarget.Vector, AnimationTarget.AllPaths -> true
+            is AnimationTarget.Path ->
+                pair.fromPath?.name == target.name || pair.toPath?.name == target.name
+            is AnimationTarget.PathIndex -> pair.index == target.index
+            is AnimationTarget.Group ->
+                (pair.fromPath?.groupNames.orEmpty() + pair.toPath?.groupNames.orEmpty())
+                    .contains(target.name)
+        }
+
+    /** Overlapping reveal segments on the same (target, property) shadow the earlier one. */
+    private fun shadowedEffectDiagnostics(
+        timeline: VectorAnimation,
+        pairs: List<PathPairPlan>,
+    ): List<MorphDiagnostic> {
+        val diagnostics = ArrayList<MorphDiagnostic>()
+        for (track in timeline.tracks) {
+            val segments = track.segments.filter { it.reveal != null }
+            if (segments.size < 2) continue
+            val sorted = segments.sortedBy { it.start }
+            for (i in 1 until sorted.size) {
+                val prev = sorted[i - 1]
+                val cur = sorted[i]
+                if (prev.end > cur.start + 1e-6f) {
+                    diagnostics += ShadowedEffect(
+                        message =
+                            "overlapping ${track.prop.name} intervals on ${targetLabel(track.target)} " +
+                                "; ${cur.reveal} shadows ${prev.reveal}",
+                        effect = prev.reveal,
+                        paths = shadowedPaths(track.target, pairs),
+                    )
+                }
+            }
+        }
+        return diagnostics
+    }
+
+    private fun targetLabel(target: AnimationTarget): String = when (target) {
+        AnimationTarget.Vector -> "vector"
+        AnimationTarget.AllPaths -> "all paths"
+        is AnimationTarget.Path -> "path '${target.name}'"
+        is AnimationTarget.PathIndex -> "path index ${target.index}"
+        is AnimationTarget.Group -> "group '${target.name}'"
+    }
+
+    private fun shadowedPaths(target: AnimationTarget, pairs: List<PathPairPlan>): List<String> {
+        return when (target) {
+            is AnimationTarget.Path ->
+                listOfNotNull(target.name).filter { name ->
+                    pairs.any { it.fromPath?.name == name || it.toPath?.name == name }
+                }
+            is AnimationTarget.PathIndex ->
+                pairs.filter { it.index == target.index }
+                    .mapNotNull { it.toPath?.name ?: it.fromPath?.name }
+            is AnimationTarget.Group ->
+                pairs.flatMap { it.fromPath?.groupNames.orEmpty() + it.toPath?.groupNames.orEmpty() }
+                    .filter { it == target.name }
+            else -> emptyList()
+        }
     }
 
     /** Structural facts about one resolved pair, computed from the prepared geometry. */
-    private fun buildPairCapability(pair: PathPairPlan): com.imorpher.vectormorph.core.validation.PairCapability {
+    private fun buildPairCapability(
+        pair: PathPairPlan,
+        customOwns: Boolean,
+    ): com.imorpher.vectormorph.core.validation.PairCapability {
         val paths = buildList<String> {
             pair.fromPath?.name?.let { add(it) }
             pair.toPath?.name?.let { if (it !in this) add(it) }
@@ -751,6 +932,7 @@ object MorphPlanner {
             traversal = traversal,
             clip = clip,
             contours = contours,
+            custom = customOwns,
         )
     }
 

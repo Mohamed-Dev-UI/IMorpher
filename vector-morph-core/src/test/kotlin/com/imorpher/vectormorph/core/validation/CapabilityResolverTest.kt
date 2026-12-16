@@ -14,8 +14,10 @@ import com.imorpher.vectormorph.core.model.effect.VectorTransform
 import com.imorpher.vectormorph.core.validation.ChannelCapability.Both
 import com.imorpher.vectormorph.core.validation.ChannelCapability.None
 import com.imorpher.vectormorph.core.validation.ClipCapability.Aligned
+import com.imorpher.vectormorph.core.validation.ClipCapability.Custom as ClipCustom
 import com.imorpher.vectormorph.core.validation.ClipCapability.None as ClipNone
 import com.imorpher.vectormorph.core.validation.ContourCapability
+import com.imorpher.vectormorph.core.validation.CustomDelegated
 import com.imorpher.vectormorph.core.validation.MorphDiagnostic
 import com.imorpher.vectormorph.core.validation.Outcome
 import com.imorpher.vectormorph.core.validation.PairCapability
@@ -33,6 +35,7 @@ class CapabilityResolverTest {
         fill: ChannelCapability = Both,
         traversal: TraversalCapability = TraversalCapability.Morph,
         clip: ClipCapability = ClipNone,
+        custom: Boolean = false,
         paths: List<String> = listOf("a"),
     ): PairCapability = PairCapability(
         paths = paths,
@@ -41,6 +44,7 @@ class CapabilityResolverTest {
         traversal = traversal,
         clip = clip,
         contours = ContourCapability(open = 0, closed = 1),
+        custom = custom,
     )
 
     @Test
@@ -168,5 +172,27 @@ class CapabilityResolverTest {
             capability = pair(stroke = None, fill = None),
         )
         assertEquals(Outcome.APPLIED, result.outcome)
+    }
+
+    @Test
+    fun customPairDelegatesEveryEffect() {
+        val effect: MorphEffect = StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start)
+        val result = CapabilityResolver.resolve(
+            effect = effect,
+            capability = pair(custom = true, stroke = None, traversal = TraversalCapability.Crossfade),
+        )
+        assertEquals(Outcome.DELEGATED, result.outcome)
+        assertTrue(result.diagnostic is CustomDelegated)
+    }
+
+    @Test
+    fun customClipGeometryDelegatesClipReveal() {
+        val effect: MorphEffect = ClipReveal(direction = ClipAxis.LEFT_TO_RIGHT)
+        val result = CapabilityResolver.resolve(
+            effect = effect,
+            capability = pair(clip = ClipCustom),
+        )
+        assertEquals(Outcome.DELEGATED, result.outcome)
+        assertTrue(result.diagnostic is CustomDelegated)
     }
 }
