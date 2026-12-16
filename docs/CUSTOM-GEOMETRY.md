@@ -1,4 +1,4 @@
-# Custom Geometry, Clips, and Boolean Paths
+# Custom Geometry, Clips, and Boolean Paths (0.4.0)
 
 ## The override callback
 
@@ -8,7 +8,15 @@ the normal renderer in control of that pair:
 
 ```kotlin
 val custom = VectorAnimation {
-    path("outline") { strokeReveal(mode = DrawMode.CUSTOM) }
+    path("outline") {
+        draw(
+            StrokeReveal.AlongPath(
+                StrokeReveal.StrokeTravel.Forward,
+                StrokeReveal.StrokeAnchor.Start,
+            ),
+            interval = 0f..1f,
+        )
+    }
     customAnimation { path ->
         val shape = path.to ?: path.from
         val visible = shape?.contours?.mapIndexed { index, contour ->
@@ -33,8 +41,8 @@ renderer's value for that property:
 | Field | Effect |
 | --- | --- |
 | `contours` | Replaces geometry for both paint passes (fills too — contours fill together, so fill-rule holes keep working). |
-| `strokeRevealContours` | The progressive stroke-reveal geometry; **required** for `DrawMode.CUSTOM` (the renderer throws without it). |
-| `fillContours` | The fill-reveal geometry; **required** for `DrawDirection.CUSTOM` fills. |
+| `strokeRevealContours` | The progressive stroke-reveal geometry; required for custom stroke reveals (the renderer throws without it). |
+| `fillContours` | The fill-reveal geometry; required for custom fill reveals. |
 | `alpha`, `fillAlpha`, `strokeAlpha` | Multipliers. |
 | `fill`, `stroke` | Paint overrides as `BrushSpec` values. |
 | `strokeWidth` | Viewport units; null keeps the path's own. |
@@ -60,14 +68,30 @@ opens the inherited mask along a directional edge, and the renderer applies clip
 morphing, static, and fading paths. When both sides of a pair declare the same number
 of inherited clip contours, the masks are matched and interpolated **with** the
 geometry, so the mask itself morphs; mismatched or one-sided masks switch source/target
-at the midpoint. `DrawDirection.CUSTOM` is not available on `clipReveal(...)` — build
-the mask in a custom callback instead.
+at the midpoint.
 
 ```kotlin
 path("masked") {
-    clipReveal(from = 0f, to = 1f, direction = DrawDirection.TOP_TO_BOTTOM, interval = 0.1f..0.6f)
+    clipReveal(ClipReveal(ClipAxis.LEFT_TO_RIGHT), from = 0f, to = 1f, interval = 0.1f..0.6f)
 }
 ```
+
+`ClipAxis` is orthogonal only (`LEFT_TO_RIGHT`, `RIGHT_TO_LEFT`, `TOP_TO_BOTTOM`,
+`BOTTOM_TO_TOP`). A `ClipReveal` on a pair with `ClipCapability.Custom` resolves
+`DELEGATED` (handed to the customizer); with `ClipCapability.None` it is unsupported.
+
+## Custom delegate resolution
+
+A pair owned by a `CustomVectorAnimation` (`PairCapability.custom = true`) delegates
+every configured effect to the callback rather than resolving it structurally. The
+resolution outcome is `DELEGATED` and the diagnostic is `CustomDelegated` (INFO) —
+never an error, under both `Strict` and `Permissive`.
+
+## `missingPath = CUSTOM`
+
+`PairingConfig(missingPath = MissingPathBehavior.CUSTOM)` requires the callback to
+return geometry for unmatched paths; a missing result throws with the affected pair
+index instead of silently choosing a fallback.
 
 ## Boolean geometry
 

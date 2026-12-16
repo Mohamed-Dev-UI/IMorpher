@@ -10,9 +10,11 @@ import kotlin.math.atan2
 
 /**
  * Computes the order in which paths reveal/draw and the stagger offsets between them.
- * Order affects only *timing* (which path starts drawing first); rendering order stays
- * the vector's declaration order unless
- * [com.imorpher.vectormorph.core.model.MorphConfiguration.keepRenderOrder] is false.
+ * Order affects only *timing* (which path starts drawing first); rendering paint order
+ * is set by [com.imorpher.vectormorph.core.model.config.OrderingConfig.paintOrder]
+ * (`PaintOrder`, default `DeclarationOrder`). This legacy seam still consumes
+ * [com.imorpher.vectormorph.core.model.DrawOrderStrategy] for consumers that have not
+ * yet migrated to `PaintOrder`.
  */
 object DrawOrder {
 

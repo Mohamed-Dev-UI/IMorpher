@@ -413,14 +413,14 @@ class MorphRenderer {
      * viewport space from [MorphConfiguration.debug].
      *
      * Gating: the resolved anchor dot and the travel arrow render only with
-     * [com.imorpher.vectormorph.core.model.MorphDebugOptions.showStartPoints]/`showDirection`
+     * [com.imorpher.vectormorph.core.model.config.DebugConfig.showStartPoints]/`showDirection`
      * (and resolved anchors are only collected for those toggles), while the resolution-
      * warning banner paints whenever this overlay runs ([MorphConfiguration.debug] non-null)
      * and warnings were recorded — it is not gated behind the anchor/arrow toggles.
      */
     private fun DrawScope.drawDebugOverlay(
         plan: MorphPlan,
-        options: com.imorpher.vectormorph.core.model.MorphDebugOptions,
+        options: com.imorpher.vectormorph.core.model.config.DebugConfig,
     ) {
         for (pair in plan.pairs) {
             val hue = (pair.index * 67f) % 360f

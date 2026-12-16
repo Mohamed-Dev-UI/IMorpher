@@ -22,7 +22,7 @@ published to Maven Central:
 
 ```toml
 [versions]
-imorpher = "0.3.0"
+imorpher = "0.4.0"
 
 [libraries]
 imorpher-compose = { group = "io.github.mohamed-dev-ui", name = "vector-morph-compose", version.ref = "imorpher" }
@@ -41,7 +41,7 @@ types directly. Without a catalog:
 
 ```kotlin
 dependencies {
-    implementation("io.github.mohamed-dev-ui:vector-morph-compose:0.3.0")
+    implementation("io.github.mohamed-dev-ui:vector-morph-compose:0.4.0")
 }
 ```
 
@@ -74,7 +74,9 @@ MorphVector(
     from = Icons.Outlined.Home,
     to = Icons.Filled.Home,
     progress = dragProgress.coerceIn(0f, 1f),
-    configuration = MorphConfiguration(pathMatching = PathMatchingStrategy.BY_NAME),
+    configuration = MorphConfiguration(
+        pairing = PairingConfig(pathMatching = PathMatchingStrategy.BY_NAME),
+    ),
 )
 ```
 
@@ -126,29 +128,32 @@ Single-vector drawing (`DrawIcon`, `VectorAnimation`), externally controlled tim
 [the DSL guide](docs/TIMELINE-DSL.md) and
 [the configuration guide](docs/CONFIGURATION.md).
 
-## What's new in 0.3.0
+## What's new in 0.4.0
 
-- `MorphShape` and `MorphPath` extend geometry morphing to Compose `Shape`s and explicit
-  `Path`s, with exact rectangle/rounded-rectangle outlines, adaptive sampling, and
-  per-endpoint `MorphPaint` gradient/stroke paint.
-- Content transitions composite endpoints without interpolatable geometry:
-  `MorphPainter`, `MorphImage`, `MorphContent`, and `MorphingContent` support crossfade,
-  fade-over, directional wipes, and per-endpoint alpha/scale/translation/rotation.
-  `FrameSource`/`MorphFrames` add host-owned, latest-wins frame buffers for video and
-  animation playback.
-- `contentScale` + `alignment` on every vector entry (`Fit` is the default and keeps the
-  historical aspect-fit letterbox).
-- `customStartAlignments` is the modern alignment home for `StartPointStrategy.CUSTOM`;
-  deprecated `customStartOffsets` remains as the legacy fallback for one release.
-- `MorphValidator.validateConfiguration` audits conflicting parameter combinations, and
-  `VectorAnimation.stableKey()` keeps inline-DSL one-shots from restarting on
-  recomposition.
-- Fixes: staggered reveals are squeezed into their draw windows, `FillMode.LINEAR` and
-  `DIRECTIONAL` now render differently, `strokeFill = MORPH` implements its documented
-  choreography, and direction/timing/custom-anchor rules apply at every reveal site.
+- Composed `MorphConfiguration(pairing, geometry, paint, ordering, animation, diagnostics,
+  debug)` — every sub-config owns one coherent family, so no flat field can contradict
+  another. Diagnostics are `Strict` by default (throw at plan time) with a `Permissive`
+  opt-out that reports instead.
+- Sealed, typed effects (`StrokeReveal`, `FillReveal`, `ClipReveal`, `VectorEffect`)
+  replace the flat `DrawMode`/`PathStart`/`DrawDirection`/`FillMode`/`StrokeFillStrategy`
+  knobs; invalid combinations are unrepresentable at compile time.
+- Plan-time capability resolution: every effect is resolved against the actual icon pair
+  by `CapabilityResolver`; outcomes (`APPLIED`/`PARTIAL`/`UNSUPPORTED`/`NO_TARGETS`/
+  `DELEGATED`) are typed diagnostics on `MorphPlan.diagnostics`/`resolvedEffects`. Only
+  `APPLIED` draws — no silent no-ops.
+- Overlapping knobs removed: config-level stagger (now on the timeline), `keepRenderOrder`
+  (→ `PaintOrder.DeclarationOrder`), `defaultFillMode`/`defaultFillDirection` (→
+  `OrderingConfig.defaultFill`), `customStartOffsets`/`customDrawAnchors` (→ pen anchors on
+  `StrokeReveal.AlongPath`), `directionTraversal`, `strokeFill`, and fill-direction
+  inheritance.
+- Generated effect × icon-class capability matrix checked into
+  `docs/CAPABILITY-MATRIX.md`, produced from `CapabilityResolver` tests.
+- `MorphConfiguration.v03(...)` migration aid (deprecated in 0.4, removal in 0.5) returns
+  `Pair<MorphConfiguration, List<String>>`.
+- `docs/MIGRATION-0.4.md` required reading for the break; `docs/MIGRATION.md` (0.1→0.2/0.3)
+  stays in place.
 
-See [docs/MIGRATION.md](docs/MIGRATION.md) for 0.1 → 0.2 code changes and the 0.3.0
-deprecation sweep.
+See [docs/MIGRATION-0.4.md](docs/MIGRATION-0.4.md) for the full 0.3 → 0.4 migration guide.
 
 ## Feature matrix
 
@@ -156,7 +161,7 @@ deprecation sweep.
 | --- | --- | --- |
 | Composables | `MorphIcon`, `MorphVector`, `MorphingIcon`, `VectorAnimator`, `VectorAnimation`, `DrawIcon` — untinted, color-tint, and gradient-tint overloads; `contentScale` + `alignment` place the icon viewport in its box (`Fit` default) | [DSL guide](docs/TIMELINE-DSL.md) |
 | Morph intelligence | 8 path-matching strategies, winding normalization, start-point alignment, viewport normalization, compatibility scoring, automatic fallbacks | [Configuration guide](docs/CONFIGURATION.md) |
-| Drawing & reveal | Stroke reveals (forward/reverse/center-out/outside-in/radial), fill sweeps (linear/radial/angular/path traversal), clip reveals, stagger | [Configuration guide](docs/CONFIGURATION.md) |
+| Drawing & reveal | Typed stroke reveals (`StrokeReveal.OutsideIn`/`AlongPath`), fill sweeps (`Fade`/`Radial`/`Linear`/`Sweep`/`PathTraversal`), clip reveals (`ClipReveal`), stagger on the timeline; every effect resolved against the icon pair at plan time | [Configuration guide](docs/CONFIGURATION.md) · [capability matrix](docs/CAPABILITY-MATRIX.md) |
 | Paint animation | Color and gradient interpolation in `SRGB`/`LINEAR_SRGB`/`OKLAB`/`OKLCH`, gradient geometry + stops, stroke↔fill strategies | [DSL guide](docs/TIMELINE-DSL.md) |
 | Timelines | Vector/path/group/all-path tracks, keyframes, spring easings, stagger, codec serialization | [DSL guide](docs/TIMELINE-DSL.md) |
 | Custom geometry | Per-path override callbacks, custom draw/fill contours, boolean path ops | [Custom geometry](docs/CUSTOM-GEOMETRY.md) |
@@ -167,33 +172,31 @@ deprecation sweep.
 ## Configuration overview
 
 `MorphConfiguration` is the single tuning surface; the default (`MorphConfiguration.Default`)
-plans and renders a sane geometry morph. Every field has a full entry in
+plans and renders a sane geometry morph. Every sub-config field has a full entry in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md):
 
-| Parameter | Default | Meaning |
-| --- | --- | --- |
-| `pathMatching` | `AUTO` | How source paths pair with target paths (index, name, id, geometry, area, centroid, custom). |
-| `startPoint` | `AUTO` | How closed contours align start points before morphing. |
-| `pathDirection` | `AUTO` | Contour winding normalization. |
-| `drawOrder` | `BY_INDEX` | Render z-order only when `keepRenderOrder = false`; stagger timing comes from `staggerOrder`. |
-| `customDrawOrder` | — | Explicit path order for `DrawOrderStrategy.CUSTOM`. |
-| `missingPath` | `FADE` | Behavior for single-sided paths (fade/draw/scale/collapse/nearest/keep/custom). |
-| `fallback` | `AUTO` | Strategy when a clean morph is impossible (crossfade variants, draw reveal, best effort, throw). |
-| `timing` | `BY_PATH_LENGTH` | Constant-speed draw timing; alternatives map by command, per path, or uniform. |
-| `colorSpace` | `SRGB` | Color/gradient interpolation space. |
-| `strokeFill` | `AUTO` | Outline→filled transition strategy (morph, crossfade, draw-then-fill). |
-| `animation` | `null` | Optional `VectorAnimation` timeline (see [DSL guide](docs/TIMELINE-DSL.md)). |
-| `staggerDelay` / `staggerOrder` | `0f` / `TOP_LEFT_TO_BOTTOM_RIGHT` | Vector-level stagger across paths. |
-| `customMappings` | `[]` | Explicit `PathMapping(source, target)` pairs. |
-| `customDrawAnchors` | `{}` | Per-path normalized arc fraction (0–1) driving `PathStart.CUSTOM` pen anchoring. |
-| `defaultFillMode` / `defaultFillDirection` | `DIRECTIONAL` / `TOP_RIGHT_TO_BOTTOM_LEFT` | Defaults for fill reveals without their own settings. |
-| `keepRenderOrder` | `true` | Preserve authored z-order while strategies reorder reveal timing. |
-| `directionTraversal` | `HONOR_DIRECTION` | Whether directional stroke reveals travel along their requested axis on open contours. |
-| `segmentBudget` / `simplificationTolerance` | `null` / `0.25f` | Cap cubic segments per contour pair; tolerance bounds detail loss. |
-| `viewportNormalization` | `STRETCH` | `STRETCH` scales target axes independently; `FIT` letterboxes uniformly. |
-| `debug` | `null` | `MorphDebugOptions` overlay set for development (see [diagnostics](docs/DIAGNOSTICS.md)). |
-| `customStartOffsets` | `{}` | **Deprecated** — legacy alignment fallback under `StartPointStrategy.CUSTOM`; the modern home is `customStartAlignments` (new map wins per path). Also the draw-anchor fallback for `PathStart.CUSTOM` when `customDrawAnchors` has no entry. |
-| `customStartAlignments` | `{}` | Per-path 0..1 arc-fraction start overrides for `StartPointStrategy.CUSTOM` geometry alignment; never anchors draws. |
+| Sub-config | Key fields | Default | Meaning |
+| --- | --- | --- | --- |
+| `pairing` | `pathMatching` | `AUTO` | How source paths pair with target paths (index, name, id, geometry, area, centroid, custom). |
+| `pairing` | `startPoint` / `pathDirection` | `AUTO` / `AUTO` | Contour start-point alignment and winding normalization. |
+| `pairing` | `missingPath` / `fallback` | `FADE` / `AUTO` | Single-sided-path behavior and morph-impossible strategy. |
+| `pairing` | `customMappings` / `customStartAlignments` | `[]` / `{}` | Explicit path mappings; per-path arc-fraction start overrides under `CUSTOM`. |
+| `geometry` | `segmentBudget` / `simplificationTolerance` | `null` / `0.25f` | Cubic-segment cap per contour pair; bounded detail-loss tolerance. |
+| `geometry` | `viewportNormalization` | `STRETCH` | Target-viewport mapping (`STRETCH` per-axis; `FIT` letterboxed). |
+| `paint` | `colorSpace` | `SRGB` | Color/gradient interpolation space. |
+| `ordering` | `paintOrder` | `DeclarationOrder` | Paint/z-order (`DeclarationOrder`, `ByName`, `Spatial(axis)`, `Custom(names)`). |
+| `ordering` | `timing` | `BY_PATH_LENGTH` | How reveal progress maps onto geometry. |
+| `ordering` | `defaultFill` | `Linear(TOP_RIGHT_TO_BOTTOM_LEFT)` | Fill reveal used when a fill track omits its own effect. |
+| `animation` | `timeline` | `null` | Optional `VectorAnimation` timeline; stagger lives here ([DSL guide](docs/TIMELINE-DSL.md)). |
+| `diagnostics` | — | `Strict` | `Strict` throws at plan time on unsupported effects; `Permissive` reports only. |
+| `debug` | — | `null` | `DebugConfig?` overlay set for development (see [diagnostics](docs/DIAGNOSTICS.md)). |
+
+Removed in 0.4 (no replacement unless noted): config-level `staggerDelay`/`staggerOrder`
+(move to `VectorAnimation { stagger(...) }`), `keepRenderOrder`, `drawOrder`/`customDrawOrder`,
+`defaultFillMode`/`defaultFillDirection`, `customStartOffsets`/`customDrawAnchors`,
+`directionTraversal`, `strokeFill`. See [docs/MIGRATION-0.4.md](docs/MIGRATION-0.4.md).
+
+Generated effect × icon-class applicability matrix: [docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md).
 
 ## Performance
 
@@ -242,19 +245,18 @@ screens is in [docs/SHOWCASE-APP.md](docs/SHOWCASE-APP.md).
 | Document | Purpose |
 | --- | --- |
 | [docs/README.md](docs/README.md) | Index of all guides. |
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every parameter and enum; the start/direction precedence contract, the fill-mode rendering map, the `directionTraversal` site list, and parameter quick-links (each row links the dead-wire warning it can trip). |
-| [docs/TIMELINE-DSL.md](docs/TIMELINE-DSL.md) | Building timelines, reveals, gradients, springs, codec. |
-| [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) | Validation (`validate` + `validateConfiguration` categories), reports, debug overlays, cache and precompiler. |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every composed sub-config field and default; per-effect tables (`StrokeReveal`, `FillReveal`, `ClipReveal`, `VectorEffect`) with visual effect per icon class, required capabilities, interactions, failure behavior; axis mapping tables; enum tables; `v03` builder note; links to the generated matrix and migration guide. |
+| [docs/TIMELINE-DSL.md](docs/TIMELINE-DSL.md) | Effect-based `VectorAnimation { ... }` DSL: targets, tracks, keyframes, intervals, stagger, easings, gradient specs, serialization facts. |
+| [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md) | `validate`/`validateConfiguration` categories; Strict/Permissive effect enforcement; `MorphPlan.diagnostics`/`resolvedEffects`; `UnsupportedEffect`/`PartialEffect`/`NoTargets`/`ShadowedEffect`/`CustomDelegated`; debug overlays; cache and precompiler. |
 | [docs/CUSTOM-GEOMETRY.md](docs/CUSTOM-GEOMETRY.md) | Override callbacks, custom contours, clips and boolean operations. |
 | [docs/SHAPE-PATH-MORPHING.md](docs/SHAPE-PATH-MORPHING.md) | `MorphShape`/`MorphPath`: exact outlines, path sampling, viewport rules, gradient/stroke paint, and fallback reporting. |
+| [docs/MIGRATION-0.4.md](docs/MIGRATION-0.4.md) | 0.3 → 0.4 breaking migration: composed config, removed knobs, `v03` builder, effect/axis mappings. |
 | [docs/MIGRATION.md](docs/MIGRATION.md) | 0.1 → 0.2 changes plus the 0.3 deprecation sweep (`BY_POSITION`, `MorphIcon.animation`, `rememberVectorAnimation(definition)`). |
+| [docs/CAPABILITY-MATRIX.md](docs/CAPABILITY-MATRIX.md) | Generated effect × icon-pair applicability matrix from `CapabilityResolver` tests. |
 | [docs/SHOWCASE-APP.md](docs/SHOWCASE-APP.md) | Tour of the demo application. |
 
-Parameter quick-links: `customDrawAnchors` needs a `PathStart.CUSTOM` draw track,
-`customDrawOrder` needs `drawOrder = CUSTOM`, `customMappings` apply under
-`AUTO`/`CUSTOM` matching, and `missingPath` is ignored under crossfade fallbacks —
-`MorphValidator.validateConfiguration(config)` warns about each combo before any icon
-renders (see [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md)).
+`MorphValidator.validateConfiguration(config)` audits dead-wire knob combos before any
+icon renders (see [docs/DIAGNOSTICS.md](docs/DIAGNOSTICS.md)).
 
 API reference HTML is generated with Dokka (`./gradlew dokkaGenerate` → `build/dokka`)
 and attached to release uploads by the publish workflow.

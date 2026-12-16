@@ -19,10 +19,11 @@ import java.io.EOFException
  * are rejected with a descriptive exception. Built-in solid, linear, radial, and sweep brushes
  * are fully supported.
  *
- * Wire format: version 2 writes **typed reveal records** — three fields for a stroke draw
- * (mode/start/direction), the nullable fill pair for a fill reveal, and one direction for a clip
- * reveal — plus 257 easing samples. Version 1 files (five-slot records with placeholder strings
- * and 129 samples) still decode; they simply re-encode as version 2. There is no version-2 →
+ * Wire format: version 3 writes code-defined tracks (segments carry typed effect payloads
+ * that are resolved at plan time, never serialized); v1/v2 legacy reveal records are
+ * discarded on decode (no effects/customizer survive). Easings bake into 257 samples.
+ * Custom render callbacks and custom `Brush`es are rejected at encode time.
+ * Version 1 files still decode; they simply re-encode as version 3. There is no version-3 →
  * version-1 writer.
  */
 object VectorAnimationCodec {

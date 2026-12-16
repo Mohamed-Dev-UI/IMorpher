@@ -29,9 +29,9 @@ data class CustomVectorPathOverrides(
      * viewport; contours fill together (one path) so fill-rule holes keep working.
      */
     val contours: List<ContourData>? = null,
-    /** Geometry actually visible in the stroke pass; required for DrawMode.CUSTOM. */
+    /** Geometry actually visible in the stroke pass; required for custom stroke reveals. */
     val strokeRevealContours: List<ContourData>? = null,
-    /** Geometry actually visible in the fill pass; required for DrawDirection.CUSTOM. */
+    /** Geometry actually visible in the fill pass; required for custom fill reveals. */
     val fillContours: List<ContourData>? = null,
     /** Multiplier over the path's overall alpha. */
     val alpha: Float? = null,

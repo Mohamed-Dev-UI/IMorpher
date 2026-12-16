@@ -1,6 +1,6 @@
 # Showcase app tour
 
-The `:app` module is a single-activity demo of everything **ImageVector Morph 0.3.0**
+The `:app` module is a single-activity demo of everything **ImageVector Morph 0.4.0**
 can do. Every screen drives the real library APIs — nothing is mocked. The four
 icon/vector playgrounds share one full-coverage configuration panel, while the
 shape/path paint playground exposes the endpoint paint contract directly.
@@ -19,7 +19,7 @@ The home screen lists six topic cards. Each card plays one of the library's visu
 signatures (a clip reveal for Diagnostics, a state-driven icon morph for MorphIcon,
 a scrubbed morph for MorphVector, a keyframed playhead for VectorAnimator, a pen
 reveal for DrawIcon, and a gradient/stroke shape morph for Shape & Path) and states
-what the topic covers: **N showcases · 1 playground**, **1 playground** for a
+what the topic covers: **N showcases A� 1 playground**, **1 playground** for a
 topic with only a playground, or **N diagnostic screens** for Diagnostics, which
 intentionally has no state-driven playground.
 
@@ -40,13 +40,16 @@ own back button) always returns the same way the system UI expects.
 | Codec round-trip | Encodes a hand-built timeline with `VectorAnimationCodec`, prints byte count and decode warnings, then replays the decoded bytes through `DrawIcon` — exactly what loading a persisted animation does. |
 | Custom geometry | A `CustomVectorAnimation` callback that slices visible geometry per frame with `sliceArcFraction` and shrinks the stroke as it draws — the extension point for fully bespoke reveals. |
 
+The showcase runs `DiagnosticsConfig.Permissive`, so any effect/icon pairing surfaces
+as a plan-time diagnostic instead of crashing the app.
+
 ### MorphIcon — *state one-step icons*
 
 | Screen | What it demonstrates |
 | --- | --- |
 | State-driven icon morph | `MorphIcon` owns progress and retargets smoothly when state changes quickly; the toggle is the state. |
 | Tint transition | Endpoint colors interpolate across the morph; tint replaces all paint (fill, stroke, gradient) while keeping alpha. |
-| Stroke → fill handover | How an outline hands itself over to a fill: `StrokeFillStrategy.MORPH`, `CROSSFADE`, `DRAW`, and `AUTO`, one button each. |
+| Stroke → fill handover | How an outline hands itself over to a fill: compose a `StrokeReveal` and a `FillReveal` on one timeline scope (the 0.3 `StrokeFillStrategy` knob is removed). |
 | Chained icon retargeting | `MorphingIcon` always morphs from the **last settled** icon (never from a mid-flight frame); tap mid-morph to see it restart from the settle point. |
 | Motion preference | Full, reduced, crossfade-only, and instant preferences side by side for accessibility. |
 | Playground | Every parameter live. |
@@ -65,9 +68,9 @@ own back button) always returns the same way the system UI expects.
 | Screen | What it demonstrates |
 | --- | --- |
 | Keyframe timeline | Vector keyframes (`scale`, `rotation` over the whole vector) with a scrubbable playhead. |
-| Staggered paths | `stagger(delay, order)` fans each path's clock out around the chosen draw order. |
-| Fill reveal modes | Every `FillMode` (fade, radial, linear, directional, sweep, path traversal) plus a travel direction over one pair. Invalid combinations are clamped **visibly**: the caption shows the applied direction (FADE ignores it, SWEEP is clockwise-only, other modes ignore clockwise picks). |
-| Gradient endpoints | `gradient()` and `strokeGradient()` move fill and stroke paints between brush specs (solid ↔ linear ramp). |
+| Staggered paths | `stagger(delay, order)` fans each path's clock out around the chosen draw order (stagger lives on the timeline, not the config). |
+| Fill reveal modes | Every `FillReveal` (fade, radial, linear, sweep, path traversal) plus axes and feather. Invalid combinations are reported as diagnostics (the showcase is permissive). |
+| Gradient endpoints | `gradient()` and `strokeGradient()` move fill and stroke paints between brush specs (solid → linear ramp). |
 | Playground | Compose keyframes, stroke reveals, color tracks, and stagger from every control. |
 
 ### DrawIcon — *one-shot pen reveals*
@@ -75,15 +78,15 @@ own back button) always returns the same way the system UI expects.
 | Screen | What it demonstrates |
 | --- | --- |
 | Draw an icon with a pen | Named paths reveal from their start anchors along measured arc length, with a replay control. |
-| Draw then fill | `reveal(followWithFill = true)`: the stroke draws and the fill sweeps in behind it from ~65% of the timeline. |
-| Clip reveal | `clipReveal` opens a named group's inherited mask along a directional edge. |
-| Playground | Every draw parameter live: start anchor, direction, mode, duration, and tint. |
+| Draw then fill | `draw(...)` + `fill(...)` on one scope: the stroke draws and the fill sweeps in behind it. |
+| Clip reveal | `clipReveal(ClipReveal(ClipAxis...))` opens a named group's inherited mask along a directional edge. |
+| Playground | Every draw parameter live: travel, anchor, interval, duration, and tint. |
 
 ### Shape & Path — *geometry with endpoint paint*
 
 | Screen | What it demonstrates |
 | --- | --- |
-| Paint playground | Switch between a Compose `Shape` pair (cut-corner octagon → circle) and authored `Path` endpoints (star → squircle blob). Tune linear, radial, sweep, or solid fills; per-endpoint fill colors; fill and stroke opacity; stroke colors, width in dp, cap, and join; and the rendered size. Shape brush coordinates are layout pixels, path brushes use the authored 100 × 100 viewport. |
+| Paint playground | Switch between a Compose `Shape` pair (cut-corner octagon → circle) and authored `Path` endpoints (star → squircle blob). Tune linear, radial, sweep, or solid fills; per-endpoint fill colors; fill and stroke opacity; stroke colors, width in dp, cap, and join; and the rendered size. Shape brush coordinates are layout pixels, path brushes use the authored 100×100 viewport. |
 
 ### Content Transition — *endpoints without geometry*
 
@@ -109,17 +112,17 @@ are geometry and endpoint brushes, not an `ImageVector` pairing.
 | Section | Controls |
 | --- | --- |
 | Matching | `pathMatching` dropdown (`BY_INDEX`, `BY_NAME`, `BY_ID`, `BY_GEOMETRY`, `BY_AREA`, `BY_CENTROID`, `AUTO`, `CUSTOM`); under `CUSTOM`, the source→target mapping editor (built from the pair's real compiled path names). |
-| Start & direction | `startPoint` strategy, `pathDirection` strategy, back/direction `directionTraversal` policy (Honor vs Legacy), and the per-path draw-anchor editor (pen start as an arc fraction per path name). |
-| Draw order & stagger | The compromise reveal ordering `drawOrder` (`BY_INDEX`, `TOP_LEFT_TO_BOTTOM_RIGHT`, `CLOCKWISE`, `COUNTER_CLOCKWISE`, `AUTO`; plus a custom order editor built from real names under `CUSTOM`), `keepRenderOrder` switch, and `stagger` delay (0–0.3) + order. |
-| Paint & color | `colorSpace` interpolation (SRGB / linear sRGB / OKLab / OKLCH) and `strokeFill` (`MORPH`, `CROSSFADE`, `DRAW`, `AUTO`). |
-| Fill reveal | `defaultFillMode` for fill-progress animations (fade / radial / linear / directional / sweep / path traversal) and `defaultFillDirection`. |
-| Missing & fallback | `missingPath` behavior (fade / scale / collapse / keep / draw) and `fallback` strategy when direct morphs are impossible. |
+| Start & direction | `startPoint` strategy and `pathDirection` strategy. Per-path draw anchors live on the timeline's `StrokeReveal.AlongPath(anchor = ...)`; the legacy `customDrawAnchors` map is no longer a config field. |
+| Draw order & stagger | `drawOrder` paint-order picker (`BY_INDEX`, `BY_NAME`, spatial diagonals/axes, `CUSTOM` with a custom order editor built from real names) maps to `OrderingConfig.paintOrder`; `keepRenderOrder = true` is the 0.4 default (`DeclarationOrder`). Stagger (`delay`, `order`) is declared on the `VectorAnimation` timeline in each playground, not on the config. |
+| Paint & color | `colorSpace` interpolation (SRGB / linear sRGB / OKLab / OKLCH). The 0.3 `strokeFill` knob is removed — compose `StrokeReveal` + `FillReveal` on one scope. |
+| Fill reveal | `FillReveal` picker (Fade / Radial / Linear with axis + feather / Sweep with angle & wind / Path Traversal), mapped to `OrderingConfig.defaultFill`. |
+| Missing & fallback | `missingPath` behavior (fade / scale / collapse / keep / draw / custom) and `fallback` strategy when direct morphs are impossible. |
 | Timing & easing | `timing` (by path length / uniform / by command). The two spec-owning APIs (MorphIcon, DrawIcon) also get the duration slider (100–1500 ms) and overall spec shape (tween / linear tween / bouncy spring / no-bounce spring); manual-progress playgrounds show an explanatory note instead. |
 | Motion | `motionPreference`: Full, Reduced, Crossfade-only, Instant. |
 | Geometry budget | `segmentBudget` switch + slider (4–48 cubic segments) and `simplificationTolerance` (0.1–1.0 viewport units) — the trade-off between silhouette detail and per-frame cost. |
 | Viewport | `viewportNormalization`: `STRETCH` (per-axis scaling) vs `FIT` (letterbox). |
-| Size & placement | Optional explicit dp size override with **independent width and height sliders** (20–96 dp each) and out-of-center placements (Center start/end, Top/Bottom center). |
-| Debug overlays | Master switch, then the seven engine overlays — path points, path numbers, bounding boxes, centroids, direction arrows, start anchors, raw path matching — plus the debug marker's arc fraction (reserved in 0.2.0: the panel asks for a value but the engine does not render it yet). |
+| Size & placement | Optional explicit dp size override with independent width and height sliders (20–96 dp each) and out-of-center placements (Center start/end, Top/Bottom center). |
+| Debug overlays | Master switch, then the seven engine overlays — path points, path numbers, bounding boxes, centroids, direction arrows, start anchors, raw path matching — plus `markerArcFraction` (0..1), which renders a moving magenta pen-position ring along contour arcs. |
 
 Every dropdown is fed straight from the engine enum (`EnumClass.entries`), so the
 app cannot drift from the library: a new enum value appears in the UI automatically.
@@ -132,7 +135,9 @@ app cannot drift from the library: a new enum value appears in the UI automatica
   that mirrors the live state: icons as `IMorpherIcons.` accessors, tint as real
   `Color(0x…)` literals or `Brush.linearGradient(...)` builders, and **only the
   non-default parameters** (an all-default configuration is simply omitted so
-  pasted code reads like the README).
+  pasted code reads like the README). Snippets use the composed `MorphConfiguration`
+  fields (`pairing = PairingConfig(...)`, `ordering = OrderingConfig(...)`,
+  `debug = DebugConfig(...)`) and the effect-based timeline DSL.
 
 * **Suggested pairs** — engine-ranked chips (`score` percentage) computed by
   `planMorph` off the main thread. Chips surface engine diagnostics inline:
@@ -143,11 +148,12 @@ app cannot drift from the library: a new enum value appears in the UI automatica
 
 ## Where to read more
 
-* [CONFIGURATION.md](CONFIGURATION.md) — the reference for every parameter the
-  panel exposes.
+* [CONFIGURATION.md](CONFIGURATION.md) — the reference for every composed parameter and
+  effect, the per-effect applicability tables, and the generated capability matrix.
 * [TIMELINE-DSL.md](TIMELINE-DSL.md) — the `VectorAnimation { … }` block the
   VectorAnimator/DrawIcon playgrounds generate snippets for.
-* [DIAGNOSTICS.md](DIAGNOSTICS.md) — plan reports, caches, and debug overlays
-  behind the Diagnostics screens.
+* [DIAGNOSTICS.md](DIAGNOSTICS.md) — plan reports, validation categories, Strict/Permissive,
+  debug overlays, cache and precompiler.
 * [CUSTOM-GEOMETRY.md](CUSTOM-GEOMETRY.md) — the custom callback and clip
   mechanics demonstrated in the "Custom geometry" and "Clip reveal" screens.
+* [MIGRATION-0.4.md](MIGRATION-0.4.md) — the 0.3 → 0.4 migration guide.

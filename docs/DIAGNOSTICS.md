@@ -1,4 +1,4 @@
-# Diagnostics, Debugging, and Cache Control
+# Diagnostics, Debugging, and Cache Control (0.4.0)
 
 ## Planning reports
 
@@ -22,64 +22,81 @@ Static pre-flight without planning: `MorphValidator.validate(from, to, config)` 
 the same issue list. `MorphValidator.validateConfiguration(config)` audits **parameter
 conflicts** without any geometry: knobs that silently do nothing, contradict each other,
 or carry narrow semantics — usable on any configuration at any time (pure, never
-throws). Categories:
+throws).
+
+## `validateConfiguration` categories (configuration-only audit)
 
 | Category | Severity | When |
 | --- | --- | --- |
-| `custom-anchors-unused` | WARNING | `customDrawAnchors` non-empty but no draw track requests `PathStart.CUSTOM`. |
-| `custom-start-offsets-unused` | WARNING | Deprecated `customStartOffsets` has no consumer: neither `StartPointStrategy.CUSTOM` alignment nor a `PathStart.CUSTOM` draw reveal is active. |
-| `custom-start-alignments-unused` | WARNING | `customStartAlignments` has no consumer: it only moves geometry under `StartPointStrategy.CUSTOM` (it is not a draw-anchor fallback). |
-| `custom-start-alignment-invalid` | WARNING | An active `customStartAlignments` entry is not a finite value in 0..1; finite out-of-range values are clamped, NaN is not a valid offset. |
-| `custom-start-alignment-conflict` | WARNING | `customStartAlignments` and the deprecated `customStartOffsets` carry different values for the same path; alignment reads `customStartAlignments` first and the deprecated map keeps its legacy fallback. |
-| `custom-draw-anchor-invalid` | WARNING | An active custom draw anchor is non-finite or outside 0..1; the renderer clamps it. |
-| `custom-start-offset-invalid` | WARNING | An active legacy custom start offset is non-finite or outside 0..1; alignment and draw anchoring clamp it. |
-| `stagger-delay-invalid` | WARNING | Configuration or animation stagger delay is negative or non-finite and is ignored. |
-| `custom-callback-missing` | WARNING | A custom stroke/fill reveal mode or `missingPath = CUSTOM` requires an animation callback; callback output remains runtime-dependent. |
-| `custom-order-unused` | WARNING | `customDrawOrder` non-empty with no active consumer: render ordering requires `drawOrder = CUSTOM` and `keepRenderOrder = false`, or a path-scoped timeline whose resolved `staggerOrder = CUSTOM` is consumed by a positive delay or `timing = BY_PATH`. |
+| `custom-start-alignments-unused` | WARNING | `pairing.customStartAlignments` non-empty but `startPoint != CUSTOM` (it only moves geometry under `CUSTOM`). |
+| `custom-start-alignment-invalid` | WARNING | An active `customStartAlignments` entry is not finite or outside 0..1; finite out-of-range values are clamped, NaN is invalid. |
+| `stagger-delay-invalid` | WARNING | Timeline stagger delay is negative or non-finite and is ignored. |
+| `custom-callback-missing` | WARNING | A custom reveal geometry or `missingPath = CUSTOM` requires a `CustomVectorAnimation` callback; callback output remains runtime-dependent. |
 | `missing-path-under-crossfade` | WARNING | `missingPath != FADE` under `fallback = CROSSFADE`/`SCALE_CROSSFADE` — crossfades discard the behavior. |
-| `fill-direction-ignored` | WARNING | A `FADE`/`RADIAL` fill reveal declares a travel direction its mode ignores. |
-| `fallback-throw-scope` | INFO | `fallback = THROW` throws only when one side has no paths at all; other artifacts degrade silently — check the plan report. |
-| `draw-order-not-rendered` | INFO | A non-default `drawOrder` does not change z-order while `keepRenderOrder = true`; it also does not control stagger timing (`staggerOrder` does). |
-| `stagger-order-without-delay` | INFO | A non-default configured `staggerOrder` has no resolved path-scoped consumer: it needs a positive resolved stagger delay or `timing = BY_PATH`. A timeline delay can activate a configured order that overrides the timeline order. |
-| `sweep-direction-on-stroke` | INFO | `CENTER_OUT`/`OUTSIDE_IN` on a stroke reveal (fill-sweep start-angle selectors only). |
-| `custom-mappings-unused` | INFO | `customMappings` under a matching strategy other than `AUTO`/`CUSTOM`. |
+| `custom-order-name-empty` | WARNING | A `PaintOrder.Custom` name is blank. |
+| `custom-order-name-duplicate` | WARNING | A `PaintOrder.Custom` name repeats; the last occurrence supplies its rank. |
+| `simplification-tolerance-invalid` | WARNING | `simplificationTolerance` is negative or non-finite; planning treats it as zero. |
 | `custom-mapping-name-empty` | WARNING | An active `AUTO`/`CUSTOM` mapping has a blank source or target selector. |
-| `custom-mapping-source-duplicate` | WARNING | An active mapping source occurs more than once; the first mapping wins and shadows later entries. |
+| `custom-mapping-source-duplicate` | WARNING | An active mapping source occurs more than once; the first mapping wins. |
 | `custom-mapping-target-duplicate` | WARNING | Multiple active mappings claim one target; the first source to claim it wins. |
-| `custom-order-name-empty` | WARNING | An active custom draw-order entry is blank. |
-| `custom-order-name-duplicate` | WARNING | An active custom draw-order name repeats; the last occurrence supplies its rank. |
+| `fallback-throw-scope` | INFO | `fallback = THROW` throws only when one side has no paths at all; other artifacts degrade silently — check the plan report. |
+| `custom-mappings-unused` | INFO | `customMappings` under a matching strategy other than `AUTO`/`CUSTOM`. |
 | `segment-budget-clamped` | INFO | `segmentBudget` is below the planner minimum of 2 and is raised to 2. |
-| `simplification-tolerance-invalid` | WARNING | `simplificationTolerance` is negative or non-finite; planning treats it as zero to prevent an accidental unrestricted merge. |
 | `simplification-tolerance-unused` | INFO | A non-default `simplificationTolerance` has no effect while `segmentBudget = null`. |
 
-Active custom offset values are checked only when their consumer exists; inactive maps report the unused-map finding instead. Custom callback presence is checked statically, but callback results cannot be validated without rendering.
+Active custom offset values are checked only when their consumer exists; inactive maps
+report the unused-map finding instead. Custom callback presence is checked statically, but
+callback results cannot be validated without rendering.
 
-The five custom selector integrity categories above are configuration-only and are emitted
-only when their custom mapping/order list has a consumer. Inactive lists retain their
-existing `custom-mappings-unused` / `custom-order-unused` finding without additional content
-warnings. Duplicate selectors are diagnosed but never rejected or rewritten.
+## Plan-level effect diagnostics (`MorphPlan.diagnostics`)
 
-Vector-aware custom selector references are checked during planning and appear as WARNING
-issues in `MorphPlan.report.issues` (and therefore in `MorphValidator.validate(from, to,
-config)`):
+When a timeline carries effects, planning resolves each effect against each pair's
+capabilities via `CapabilityResolver`. The outcome is one of:
+
+| Outcome | Diagnostic | Severity | Meaning |
+| --- | --- | --- | --- |
+| `APPLIED` | — | — | The effect renders fully for this pair; only `APPLIED` effects reach a paint pass. |
+| `PARTIAL` | `PartialEffect` (`partial-effect`) | WARNING | Renders on one side/leg only; the rest is reported. |
+| `UNSUPPORTED` | `UnsupportedEffect` (`unsupported-effect`) | ERROR | The pair lacks a required capability (e.g. fill reveal on a stroke-only icon). |
+| `NO_TARGETS` | `NoTargets` (`no-targets`) | ERROR | A declared timeline scope matched zero resolved pairs. |
+| `DELEGATED` | `CustomDelegated` (`custom-delegated`) | INFO | A `CustomVectorAnimation` owns the pair; the effect is handed to the callback. |
+
+`MorphPlan.diagnostics` collects every planning-time effect diagnostic across all pairs,
+in declaration order. `MorphPlan.resolvedEffects` holds per-pair `ResolvedEffect`
+(effect, outcome, diagnostic) entries in parallel with `MorphPlan.pairs`.
+
+### Strict vs Permissive
+
+`DiagnosticsConfig.Strict` (the default) turns the first fatal resolution into
+`UnsupportedMorphEffectException` at plan time via `ResolvedEffects.strictFailure(scope)`
+— an effect that cannot apply is a programming error, not a silent no-op.
+`DiagnosticsConfig.Permissive` records the diagnostics and never throws; unsupported
+effects draw nothing for that pair.
+
+The `PlanningKey` includes `animation?.timeline?.stableKey()` and `diagnostics`, so the
+two policies never share a cached plan and timelines fragment the cache by content.
+
+Fade one-sided rule: one-sided stroke/fill on `TraversalCapability.Fade` resolves
+`APPLIED`; one-sided on `Morph` stays `PARTIAL`.
+
+## Vector-aware selector references
 
 | Category | Severity | When |
 | --- | --- | --- |
 | `custom-mapping-source-not-found` | WARNING | An active mapping source is not in the source vector. |
 | `custom-mapping-target-not-found` | WARNING | An active mapping target is not in the target vector. |
-| `custom-order-name-not-found` | WARNING | An active custom-order name matches no resolved pair representative (`toPath ?: fromPath`). |
+| `custom-order-name-not-found` | WARNING | A `PaintOrder.Custom` name matches no resolved pair representative. |
 
 Unknown mapping endpoints and unknown order names are reported without rejecting the plan;
-existing matching/fallback behavior remains in effect, and unknown order names remain ignored
-by rank resolution. A partial custom order is valid: omitted path names are not warned about,
-and their pairs retain stable prior order.
+existing matching/fallback behavior remains in effect. A partial custom order is valid:
+omitted path names are not warned about, and their pairs retain stable prior order.
 
-Other plan-level warnings appear through `MorphPlan.report.issues` as well — e.g. a
-crossfade fallback that discards `missingPath` surfaces on the affected FADE pairs as a
-WARNING in the `missing` category, message `"FallbackStrategy <strategy> crossfades every
-pair; missingPath <behavior> is ignored"`.
+Other plan-level warnings appear through `MorphPlan.report.issues` — e.g. a crossfade
+fallback that discards `missingPath` surfaces on the affected `FADE` pairs as a WARNING
+in the `missing` category.
 
-The showcase app surfaces both lists in the plan-report card.
+The showcase app surfaces both lists in the plan-report card and runs
+`DiagnosticsConfig.Permissive`.
 
 ## Debug overlays
 
@@ -88,7 +105,7 @@ shipping UI:
 
 ```kotlin
 MorphConfiguration(
-    debug = MorphDebugOptions(
+    debug = DebugConfig(
         showPathPoints = false,
         showPathNumbers = true,      // 7-segment index labels near centroids
         showBoundingBoxes = false,
@@ -101,10 +118,12 @@ MorphConfiguration(
 )
 ```
 
-The red resolution-warning banner appears whenever any debug option is enabled and
-the resolved draws recorded conflicts:
+`MorphDebugOptions` (the 0.3 name) is a deprecated typealias for `DebugConfig`; removal in 0.5.
 
-| `DrawResolutionWarning` | Meaning |
+The resolution-warning banner paints whenever `debug` is non-null and warnings were
+recorded — not gated behind the anchor/arrow toggles.
+
+| Legacy `DrawResolutionWarning` | Meaning (seam only) |
 | --- | --- |
 | `START_OVERRIDES_DIRECTION` | An explicit start anchor overrode the direction's implicit anchor. |
 | `ANCHOR_IGNORED_BY_MODE` | The mode (e.g. `OUTSIDE_IN`) does not use the start anchor. |
@@ -112,9 +131,9 @@ the resolved draws recorded conflicts:
 | `MISSING_CONCRETE_ANCHOR` | `start = AUTO` + `direction = CUSTOM` anchored top-left. |
 | `CUSTOM_ANIMATION_FAILED` | The custom callback threw; it is now disabled. |
 
-Frame-time resolution warnings are additionally readable from the renderer's test
-seam; for app-side checks prefer `DirectionMath.resolve(start, direction, mode)`
-directly (pure). The showcase surfaces this in `DrawConflictHint`.
+Frame-time resolution warnings are readable from the renderer's test seam; for app-side
+checks prefer `DirectionMath.resolve(start, direction, mode)` directly (pure). The
+showcase surfaces this in `DrawConflictHint`.
 
 ## Plan cache and memory
 
@@ -132,6 +151,13 @@ byte budget by default for standalone caches), keyed by
 `ImageVector` instances share one plan, and render-only configuration changes reuse the
 cached plan instead of re-planning.
 
+`planningKey()` covers the planning-field subset: `pairing` (matching, start point,
+direction, mappings, missing path, fallback, custom start alignments), `geometry`
+(segment budget, simplification tolerance, viewport normalization), `animation` via
+`VectorAnimation.stableKey()`, and `diagnostics` (Strict/Permissive). Render-only fields
+(`paint.colorSpace`, `ordering.paintOrder`/`timing`/`defaultFill`, `debug`) never
+invalidate a cached plan.
+
 ## Precompilation
 
 Plan construction is synchronous the first time a pair is seen. Warm pairs that must
@@ -147,11 +173,11 @@ LaunchedEffect(expectingSoon) {
 if (MorphPrecompiler.isPrepared(from, to, warmConfig)) { /* will not cost plan time */ }
 ```
 
-`warm` runs on `Dispatchers.Default`, keys the cache on `config.planningKey()` (the
-planning-field subset; `debug`, stagger, timing, color space etc. never fragment it),
-strips the animation definition out of the planning config (timelines never influence
-the plan), and is idempotent for cached pairs (`isPrepared` turns false again after
-eviction/trim).
+`warm` runs on `Dispatchers.Default`, keys the cache on `config.planningKey()` (which
+includes the timeline's `stableKey()` and the diagnostics policy), and is idempotent for
+cached pairs (`isPrepared` turns false again after eviction/trim). Under `Strict`,
+`warm` may throw `UnsupportedMorphEffectException` before a plan is cached; under
+`Permissive` it records diagnostics instead.
 
 ## Custom callback health
 

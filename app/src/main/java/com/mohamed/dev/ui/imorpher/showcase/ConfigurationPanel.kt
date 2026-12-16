@@ -256,7 +256,7 @@ private fun buildSections(
                     format = { "%.2f".format(it) },
                 )
                 Text(
-                    "Reserved in 0.2.0: stored on MorphDebugOptions, not rendered yet",
+                    "Renders a moving magenta pen-position ring along contour arcs (0..1).",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

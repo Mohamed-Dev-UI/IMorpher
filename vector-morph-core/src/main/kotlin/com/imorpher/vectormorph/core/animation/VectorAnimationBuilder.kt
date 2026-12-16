@@ -11,7 +11,7 @@ import com.imorpher.vectormorph.core.model.effect.MorphEffect
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 
 /**
- * `VectorAnimation { ... }` — the timeline DSL.
+ * `VectorAnimation { ... }` — the effect-based timeline DSL.
  *
  * Two styles mix freely:
  *
@@ -19,7 +19,7 @@ import com.imorpher.vectormorph.core.model.effect.StrokeReveal
  * ```
  * VectorAnimation {
  *     at(0f)  { alpha = 0f; scale = 0.9f }
- *     at(0.2f){ reveal = 1f }
+ *     at(0.2f){ drawProgress = 1f }
  *     at(0.7f){ fillProgress = 1f }
  *     at(1f)  { scale = 1f }
  * }
@@ -29,17 +29,22 @@ import com.imorpher.vectormorph.core.model.effect.StrokeReveal
  * ```
  * VectorAnimation {
  *     path("outline") {
- *         strokeReveal(start = PathStart.TOP_RIGHT, direction = DrawDirection.BOTTOM_LEFT, interval = 0f..0.5f)
+ *         draw(
+ *             StrokeReveal.AlongPath(StrokeTravel.Forward, StrokeAnchor.Start),
+ *             interval = 0f..0.5f,
+ *         )
  *     }
  *     path("fill") {
- *         fill(mode = FillMode.DIRECTIONAL, interval = 0.4f..0.9f)
+ *         fill(FillReveal.Linear(FillAxis.LEFT_TO_RIGHT), interval = 0.4f..0.9f)
  *     }
  * }
  * ```
  *
  * All times are normalized 0..1 fractions of the driving animation (the `AnimationSpec`
  * passed to the `com.imorpher.vectormorph.compose.MorphIcon` composable or the driver
- * behind its `DrawIcon`).
+ * behind its `DrawIcon`). Tracks carry typed effects (`StrokeReveal`, `FillReveal`,
+ * `ClipReveal`) whose applicability is resolved against the actual icon pair at plan
+ * time; only `APPLIED` effects reach a paint pass.
  */
 class VectorAnimationBuilder internal constructor() {
 

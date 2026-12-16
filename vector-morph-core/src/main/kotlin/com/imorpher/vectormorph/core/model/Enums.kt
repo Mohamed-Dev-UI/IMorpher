@@ -94,7 +94,8 @@ enum class PathStart {
     TOP_RIGHT,
     BOTTOM_LEFT,
     BOTTOM_RIGHT,
-    /** A custom normalized arc-length anchor, see [MorphConfiguration.customDrawAnchors]. */
+    /** A custom normalized arc-length anchor; pen anchors now live on
+     * [com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeAnchor.Custom]. */
     CUSTOM,
 }
 
@@ -131,8 +132,9 @@ enum class StartPointStrategy {
     BEST_GEOMETRIC_MATCH,
     /**
      * Uses the custom start-alignment maps (normalized arc fraction per path):
-     * [MorphConfiguration.customStartAlignments] first, the deprecated
-     * [MorphConfiguration.customStartOffsets] as its legacy fallback.
+     * [com.imorpher.vectormorph.core.model.config.PairingConfig.customStartAlignments]
+     * first. This map moves geometry only; it never anchors stroke pens (pen anchors live
+     * on [com.imorpher.vectormorph.core.model.effect.StrokeReveal.StrokeAnchor]).
      */
     CUSTOM,
 }

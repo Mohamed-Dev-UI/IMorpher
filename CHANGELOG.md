@@ -8,6 +8,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Breaking: composed `MorphConfiguration` (0.4.0).** The flat parameter surface is replaced by
+  composed sub-configs — `pairing`, `geometry`, `paint`, `ordering`, `animation`, `diagnostics`,
+  `debug` — so no flat field can contradict another and every configured parameter visibly
+  affects rendering. `diagnostics` defaults to `Strict`: an effect that cannot apply to the
+  configured icon pair throws `UnsupportedMorphEffectException` at plan time; `Permissive`
+  records typed diagnostics instead. See [docs/MIGRATION-0.4.md](docs/MIGRATION-0.4.md).
+- **Breaking: typed, sealed effects replace overlapping knobs.** `StrokeReveal` (OutsideIn /
+  AlongPath with `StrokeTravel` + `StrokeAnchor`), `FillReveal` (Fade / Radial / Linear /
+  Sweep / PathTraversal), `ClipReveal` (orthogonal `ClipAxis`), and `VectorEffect` replace the
+  flat `DrawMode`/`PathStart`/`DrawDirection`/`FillMode`/`StrokeFillStrategy` triples. Invalid
+  combinations are unrepresentable at compile time; applicability is decided against the actual
+  icon pair by `CapabilityResolver` at plan time and exposed on `MorphPlan.diagnostics` /
+  `resolvedEffects`. Only `APPLIED` effects draw — no silent no-ops.
+- **Breaking: overlapping knobs removed.** Config-level `staggerDelay`/`staggerOrder` (stagger
+  now lives on the `VectorAnimation` timeline), `keepRenderOrder` (→ `PaintOrder.DeclarationOrder`),
+  `drawOrder`/`customDrawOrder` (→ `OrderingConfig.paintOrder`), `defaultFillMode`/
+  `defaultFillDirection` (→ `OrderingConfig.defaultFill`), `customStartOffsets`/`customDrawAnchors`
+  (pen anchors now on `StrokeReveal.AlongPath`), `directionTraversal`, `strokeFill`, and
+  fill-direction inheritance are gone. `MorphDebugOptions` is a deprecated typealias for
+  `DebugConfig` (removal in 0.5).
+- **Breaking: `MorphIcon`'s `animation` parameter and `rememberVectorAnimation(definition)` are
+  removed; set `MorphConfiguration(animation = AnimationConfig(timeline))` instead.**
+- **Breaking: `VectorAnimationCodec` wire format is v3.** Effects are code-defined and never
+  serialized; v1/v2 legacy reveal records are discarded on decode; custom callbacks and custom
+  `Brush`es are rejected at encode.
+- Generated effect × icon-class capability matrix checked into `docs/CAPABILITY-MATRIX.md`,
+  produced from `CapabilityResolver` tests (`UPDATE_CAPABILITY_MATRIX=true`).
+- `MorphConfiguration.v03(...)` migration aid added (deprecated in 0.4, removal in 0.5): returns
+  `Pair<MorphConfiguration, List<String>>` compiling 0.3 flat fields into the composed model.
 - Planning is substantially faster and allocates less. AUTO start-point alignment now scores
   candidate rotations by shifting the target's arc-length walk instead of re-measuring a
   rotated contour per candidate; contour features (bounds, winding, length, centroid) are
@@ -48,6 +77,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MorphingIcon` and `MorphingContent` no longer flash the new target at progress 1 for one
   frame on retarget. Progress restarts at 0 (morphing from the last settled target) and
   `displayed`/`settledTarget` only advances once the transition settles.
+
+### Removed
+- Config-level `staggerDelay`/`staggerOrder` (stagger moves to `VectorAnimation { stagger(...) }`),
+  `keepRenderOrder`, `drawOrder`/`customDrawOrder`, `defaultFillMode`/`defaultFillDirection`,
+  `customStartOffsets`/`customDrawAnchors`, `directionTraversal`, `strokeFill`, and
+  fill-direction inheritance from `MorphConfiguration`; `MorphIcon.animation` and
+  `rememberVectorAnimation(definition)`; legacy `MorphDebugOptions` (use `DebugConfig`).
 
 ## [0.3.0] — 2026-11-22
 
