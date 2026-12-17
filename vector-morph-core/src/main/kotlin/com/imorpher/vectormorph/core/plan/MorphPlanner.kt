@@ -24,9 +24,7 @@ import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
 import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.model.PreparedPath
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.StartPointStrategy
-import com.imorpher.vectormorph.core.model.StrokeFillStrategy
 import com.imorpher.vectormorph.core.model.ViewportNormalization
 import com.imorpher.vectormorph.core.model.effect.MorphEffect
 import com.imorpher.vectormorph.core.validation.CapabilityResolver
@@ -267,30 +265,6 @@ object MorphPlanner {
             if (weight > 0f) { cx /= weight; cy /= weight }
             val pathBounds = if (contours.isEmpty()) floatArrayOf(0f, 0f, 0f, 0f)
                 else floatArrayOf(minX, minY, maxX, maxY)
-            val starts = contours.mapIndexed { index, contour ->
-                FloatArray(PathStart.entries.size) { ordinal ->
-                    when (val start = PathStart.entries[ordinal]) {
-                        PathStart.START, PathStart.CUSTOM -> 0f
-                        PathStart.END -> 1f
-                        PathStart.CENTER -> 0.5f
-                        else -> {
-                            val x = when (start) {
-                                PathStart.TOP, PathStart.BOTTOM -> (minX + maxX) / 2f
-                                PathStart.RIGHT, PathStart.TOP_RIGHT, PathStart.BOTTOM_RIGHT -> maxX
-                                PathStart.LEFT, PathStart.TOP_LEFT, PathStart.BOTTOM_LEFT -> minX
-                                else -> cx
-                            }
-                            val y = when (start) {
-                                PathStart.LEFT, PathStart.RIGHT -> (minY + maxY) / 2f
-                                PathStart.BOTTOM, PathStart.BOTTOM_LEFT, PathStart.BOTTOM_RIGHT -> maxY
-                                PathStart.TOP, PathStart.TOP_LEFT, PathStart.TOP_RIGHT -> minY
-                                else -> cy
-                            }
-                            arcFractionNear(contour, arcs[index], x, y)
-                        }
-                    }
-                }
-            }
             PreparedPath(
                 name = path.name, index = path.index, groupNames = path.groupNames,
                 contours = contours, fill = path.fill, fillAlpha = path.fillAlpha,
@@ -301,7 +275,7 @@ object MorphPlanner {
                 clipContours = clips, sourceTransform = path.sourceTransform,
                 bounds = pathBounds, centroidX = cx, centroidY = cy, area = area,
                 totalLength = length, contourLengths = contourLengths, windingSigns = windings,
-                arcLengths = arcs, startFractions = starts,
+                arcLengths = arcs,
             )
         }
         return PreparedVector(width, height, vector.defaultWidth, vector.defaultHeight, vector.name, paths)
@@ -479,8 +453,6 @@ object MorphPlanner {
         for (index in f.contours.indices) if (!matchedFrom[index]) fromOnly.add(f.contours[index])
         for (index in t.contours.indices) if (!matchedTo[index]) toOnly.add(t.contours[index])
 
-        val strokeFillDecision = decideStrokeFill(f, t)
-
         return PathPairPlan(
             index = index,
             fromPath = f,
@@ -489,8 +461,6 @@ object MorphPlanner {
             contourPairs = contourPairs,
             fromOnlyContours = fromOnly,
             toOnlyContours = toOnly,
-            strokeFillDraw = strokeFillDecision.draw,
-            strokeFillMorph = strokeFillDecision.morph,
             score = PathMatcher.scorePair(f, t),
             warnings = pairWarnings,
         clipPairs = alignClipContours(f.clipContours, t.clipContours, config),
@@ -687,19 +657,6 @@ object MorphPlanner {
         } else {
             Subdivider.reduce(contour, budget, tolerance)
         }
-
-    /**
-     * Which stroke→fill choreography this pair plans. The old `StrokeFillStrategy` knob is
-     * gone: effect composition now owns the choreography, and the planner keeps the stable
-     * AUTO behavior (draw the stroke first for outline→filled transitions).
-     */
-    private fun decideStrokeFill(
-        f: com.imorpher.vectormorph.core.model.PreparedPath,
-        t: com.imorpher.vectormorph.core.model.PreparedPath,
-    ): StrokeFillDecision = StrokeFillDecision(
-        draw = f.stroke != null && f.fill == null && t.fill != null,
-        morph = false,
-    )
 
     // ------------------------------------------------------------------ effect resolution (Task 5)
 

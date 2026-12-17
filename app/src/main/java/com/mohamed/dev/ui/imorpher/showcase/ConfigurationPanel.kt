@@ -22,7 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
+import com.imorpher.vectormorph.core.model.config.PaintOrder
 import kotlin.math.roundToInt
 
 /** Fallback path names used before the compiled pair reports its own. */
@@ -120,8 +120,13 @@ private fun buildSections(
             }
         },
         section("Draw order & stagger") {
-            ShowcaseDropdown("Draw order", ShowcaseOptions.drawOrders, state.drawOrder) { state.drawOrder = it }
-            if (state.drawOrder == DrawOrderStrategy.CUSTOM) {
+            ShowcaseDropdown(
+                "Draw order",
+                ShowcaseOptions.drawOrders,
+                state.drawOrder,
+                optionLabel = { it.label() },
+            ) { state.drawOrder = it }
+            if (state.drawOrder is PaintOrder.Custom) {
                 EditableList(
                     label = "Custom draw order",
                     entries = state.customDrawOrderNames,
@@ -139,7 +144,12 @@ private fun buildSections(
                 valueRange = 0f..0.3f,
                 format = { "%.2f".format(it) },
             )
-            ShowcaseDropdown("Stagger order", ShowcaseOptions.staggerOrders, state.staggerOrder) {
+            ShowcaseDropdown(
+                "Stagger order",
+                ShowcaseOptions.staggerOrders,
+                state.staggerOrder,
+                optionLabel = { it.label() },
+            ) {
                 state.staggerOrder = it
             }
         },

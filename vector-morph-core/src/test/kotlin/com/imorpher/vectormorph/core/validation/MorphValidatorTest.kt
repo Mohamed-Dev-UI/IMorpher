@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.core.animation.VectorAnimation
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
@@ -20,6 +19,7 @@ import com.imorpher.vectormorph.core.model.config.GeometryConfig
 import com.imorpher.vectormorph.core.model.config.OrderingConfig
 import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.config.PairingConfig
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.IssueSeverity
 import org.junit.Assert.assertEquals
@@ -210,7 +210,7 @@ class MorphValidatorTest {
                 MorphConfiguration.Default,
                 animation = VectorAnimation {
                     allPaths { alpha(from = 0f, to = 1f) }
-                    stagger(delay, DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT)
+                    stagger(delay, PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT))
                 },
             )
             assertTrue("invalid animation stagger $delay: $animationIssue",

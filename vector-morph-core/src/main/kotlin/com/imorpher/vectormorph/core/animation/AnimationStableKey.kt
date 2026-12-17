@@ -1,5 +1,6 @@
 package com.imorpher.vectormorph.core.animation
 
+import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.effect.ClipReveal
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.MorphEffect
@@ -145,7 +146,16 @@ public fun VectorAnimation.stableKey(): Int {
     }
 
     mix(staggerDelay.toRawBits())
-    mix(staggerOrder.ordinal)
+    when (val order = staggerOrder) {
+        PaintOrder.DeclarationOrder -> mix(0)
+        PaintOrder.ByName -> mix(1)
+        is PaintOrder.Spatial -> { mix(2); mix(order.axis.ordinal) }
+        is PaintOrder.Custom -> {
+            mix(3)
+            mix(order.names.size)
+            for (name in order.names) mix(name.hashCode())
+        }
+    }
     val customizer = customizer
     if (customizer == null) {
         mix(0)

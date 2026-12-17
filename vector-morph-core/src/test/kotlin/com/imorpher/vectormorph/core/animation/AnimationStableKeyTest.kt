@@ -3,7 +3,8 @@ package com.imorpher.vectormorph.core.animation
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.gradients.BrushSpec
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -105,7 +106,7 @@ class AnimationStableKeyTest {
     fun staggerPayloadChangesTheKey() {
         fun build(delay: Float): VectorAnimation = VectorAnimation {
             defaultEasing(LinearEasing)
-            stagger(delay = delay, order = DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT)
+            stagger(delay = delay, order = PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT))
         }
         assertNotEquals(build(0.1f).stableKey(), build(0.2f).stableKey())
         assertEquals(build(0.1f).stableKey(), build(0.1f).stableKey())

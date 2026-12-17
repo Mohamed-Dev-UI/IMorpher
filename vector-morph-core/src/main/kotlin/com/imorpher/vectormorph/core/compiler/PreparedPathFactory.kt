@@ -5,10 +5,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import com.imorpher.vectormorph.core.geometry.ArcLengthData
 import com.imorpher.vectormorph.core.geometry.ContourData
-import com.imorpher.vectormorph.core.geometry.arcFractionNear
 import com.imorpher.vectormorph.core.geometry.measureContourMetrics
 import com.imorpher.vectormorph.core.gradients.BrushSpec
-import com.imorpher.vectormorph.core.model.PathStart
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.Transform2D
 import kotlin.math.abs
@@ -82,30 +80,6 @@ internal object PreparedPathFactory {
             cy /= cWeight
         }
 
-        // Precompute reveal start anchors: per contour, the arc fraction of each PathStart.
-        val startFractions = ArrayList<FloatArray>(contours.size)
-        if (contours.isNotEmpty()) {
-            val bw = (maxX - minX).coerceAtLeast(1e-4f)
-            val bh = (maxY - minY).coerceAtLeast(1e-4f)
-            for ((i, c) in contours.withIndex()) {
-                val arc = arcs[i]
-                val fr = FloatArray(PathStart.entries.size)
-                for (ps in PathStart.entries) {
-                    fr[ps.ordinal] = when (ps) {
-                        PathStart.START -> 0f
-                        PathStart.END -> 1f
-                        PathStart.CENTER -> 0.5f
-                        PathStart.CUSTOM -> 0f // resolved per-path from configuration
-                        else -> {
-                            val (ax, ay) = anchorFor(ps, minX, minY, maxX, maxY, bw, bh)
-                            arcFractionNear(c, arc, ax, ay)
-                        }
-                    }
-                }
-                startFractions.add(fr)
-            }
-        }
-
         return PreparedPath(
             name = name,
             index = index,
@@ -131,28 +105,6 @@ internal object PreparedPathFactory {
             contourLengths = contourLens,
             windingSigns = windings,
             arcLengths = arcs,
-            startFractions = startFractions,
         )
-    }
-
-    /** Bounds-relative anchor point a [PathStart] reveal searches the contour for. */
-    private fun anchorFor(
-        ps: PathStart,
-        minX: Float,
-        minY: Float,
-        maxX: Float,
-        maxY: Float,
-        bw: Float,
-        bh: Float,
-    ): Pair<Float, Float> = when (ps) {
-        PathStart.TOP -> Pair(minX + bw / 2f, minY)
-        PathStart.RIGHT -> Pair(maxX, minY + bh / 2f)
-        PathStart.BOTTOM -> Pair(minX + bw / 2f, maxY)
-        PathStart.LEFT -> Pair(minX, minY + bh / 2f)
-        PathStart.TOP_LEFT -> Pair(minX, minY)
-        PathStart.TOP_RIGHT -> Pair(maxX, minY)
-        PathStart.BOTTOM_LEFT -> Pair(minX, maxY)
-        PathStart.BOTTOM_RIGHT -> Pair(maxX, maxY)
-        else -> Pair((minX + maxX) / 2f, (minY + maxY) / 2f)
     }
 }

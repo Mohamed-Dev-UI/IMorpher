@@ -1,21 +1,20 @@
 package com.imorpher.vectormorph.core.reveal
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
-import com.imorpher.vectormorph.core.model.DrawDirection
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Reveal ordering, stagger offsets, and direction math. */
-class DrawOrderAndDirectionTest {
+/** Reveal/paint ordering and stagger offsets. */
+class DrawOrderTest {
 
     private fun squareAt(left: Float, top: Float): List<PathNode> = listOf(
         PathNode.MoveTo(left, top), PathNode.LineTo(left + 4f, top),
@@ -42,16 +41,16 @@ class DrawOrderAndDirectionTest {
     }
 
     @Test
-    fun byIndexKeepsDeclarationOrder() {
+    fun declarationOrderKeepsDeclarationOrder() {
         val plan = twoSquarePlan()
-        val order = DrawOrder.orderIndices(plan, DrawOrderStrategy.BY_INDEX, emptyList())
+        val order = DrawOrder.orderIndices(plan, PaintOrder.DeclarationOrder)
         assertEquals(listOf(0, 1, 2, 3), order.toList())
     }
 
     @Test
     fun topLeftToBottomRightOrdersByCornerDistance() {
         val plan = twoSquarePlan()
-        val order = DrawOrder.orderIndices(plan, DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT, emptyList())
+        val order = DrawOrder.orderIndices(plan, PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT))
         // left (2,10) and top (10,2) share x+y=12 → tie broken by sort stability/index
         assertEquals(3, order.last()) // bottom (10,18 → x+y=28) is last
         assertTrue(order.first() == 0 || order.first() == 2)
@@ -60,7 +59,7 @@ class DrawOrderAndDirectionTest {
     @Test
     fun topRightToBottomLeftReversesTheCornerPriority() {
         val plan = twoSquarePlan()
-        val order = DrawOrder.orderIndices(plan, DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT, emptyList())
+        val order = DrawOrder.orderIndices(plan, PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT))
         // right/top squares (largest max-x) come first, left square last
         assertTrue("right before left", order.indexOf(1) < order.indexOf(0))
         assertTrue("top before bottom", order.indexOf(2) < order.indexOf(3))
@@ -69,7 +68,7 @@ class DrawOrderAndDirectionTest {
     @Test
     fun clockwiseOrdersAroundTheViewportCenter() {
         val plan = twoSquarePlan()
-        val order = DrawOrder.orderIndices(plan, DrawOrderStrategy.CLOCKWISE, emptyList())
+        val order = DrawOrder.orderIndices(plan, PaintOrder.Spatial(SpatialAxis.CLOCKWISE))
         // Ascending atan2 in Y-down space walks top → right → bottom → left.
         val rightRank = order.indexOf(1)
         val bottomRank = order.indexOf(3)
@@ -83,17 +82,16 @@ class DrawOrderAndDirectionTest {
     @Test
     fun counterClockwiseIsTheMirrorOfClockwise() {
         val plan = twoSquarePlan()
-        val cw = DrawOrder.orderIndices(plan, DrawOrderStrategy.CLOCKWISE, emptyList())
-        val ccw = DrawOrder.orderIndices(plan, DrawOrderStrategy.COUNTER_CLOCKWISE, emptyList())
+        val cw = DrawOrder.orderIndices(plan, PaintOrder.Spatial(SpatialAxis.CLOCKWISE))
+        val ccw = DrawOrder.orderIndices(plan, PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE))
         assertTrue("mirrored orders", cw.withIndex().all { (rank, index) -> ccw[cw.size - 1 - rank] == index })
     }
 
     @Test
-    fun byNameFollowsTheCustomOrderList() {
+    fun customOrderFollowsTheCustomOrderList() {
         val plan = twoSquarePlan()
         val order = DrawOrder.orderIndices(
-            plan, DrawOrderStrategy.CUSTOM,
-            customOrder = listOf("bottom", "top", "right", "left"),
+            plan, PaintOrder.Custom(listOf("bottom", "top", "right", "left")),
         )
         assertEquals(listOf(3, 2, 1, 0), order.toList())
     }
@@ -102,9 +100,7 @@ class DrawOrderAndDirectionTest {
     fun customOrderDuplicatesUseLastRankAndUnknownNamesSortLastStably() {
         val plan = twoSquarePlan()
         val order = DrawOrder.orderIndices(
-            plan,
-            DrawOrderStrategy.CUSTOM,
-            customOrder = listOf("right", "unknown", "top", "right"),
+            plan, PaintOrder.Custom(listOf("right", "unknown", "top", "right")),
         )
 
         assertEquals(listOf(2, 1, 0, 3), order.toList())
@@ -113,36 +109,17 @@ class DrawOrderAndDirectionTest {
     @Test
     fun partialCustomOrderKeepsUnlistedPairsStable() {
         val plan = twoSquarePlan()
-        val order = DrawOrder.orderIndices(
-            plan,
-            DrawOrderStrategy.CUSTOM,
-            customOrder = listOf("bottom"),
-        )
+        val order = DrawOrder.orderIndices(plan, PaintOrder.Custom(listOf("bottom")))
 
         assertEquals(listOf(3, 0, 1, 2), order.toList())
     }
 
     @Test
-    fun byNameWithoutCustomOrderSortsAlphabetically() {
+    fun byNameSortsAlphabetically() {
         val plan = twoSquarePlan()
-        val order = DrawOrder.orderIndices(plan, DrawOrderStrategy.BY_NAME, emptyList())
+        val order = DrawOrder.orderIndices(plan, PaintOrder.ByName)
         // bottom, left, right, top → pair indices 3, 0, 1, 2
         assertEquals(listOf(3, 0, 1, 2), order.toList())
-    }
-
-    @Test
-    fun byNameIgnoresCustomOrderList() {
-        val plan = twoSquarePlan()
-        val withList = DrawOrder.orderIndices(
-            plan, DrawOrderStrategy.BY_NAME,
-            listOf("top", "right", "bottom", "left"),
-        )
-        val plain = DrawOrder.orderIndices(plan, DrawOrderStrategy.BY_NAME, emptyList())
-        assertTrue(
-            "BY_NAME must derive name ranks itself; customDrawOrder is CUSTOM-only " +
-                "(paths=${withList.toList()} vs plain=${plain.toList()})",
-            withList.contentEquals(plain),
-        )
     }
 
     @Test
@@ -191,62 +168,5 @@ class DrawOrderAndDirectionTest {
         // A schedule that already fits is untouched (scaling only when it must).
         val mild = DrawOrder.staggerOffsets(sixPairPlan(), intArrayOf(0, 1, 2, 3, 4, 5), staggerDelay = 0.05f)
         assertEquals(listOf(0f, 0.05f, 0.1f, 0.15f, 0.2f, 0.25f), mild.toList())
-    }
-
-    // ------------------------------------------------------------------ DirectionMath
-
-    @Test
-    fun axisForMapsEveryDirection() {
-        assertTrue(DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(0f, 0f, 1f, 1f)))
-        assertTrue(DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(1f, 0f, 0f, 1f)))
-        assertTrue(DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(0f, 1f, 1f, 0f)))
-        assertTrue(DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(1f, 1f, 0f, 0f)))
-        assertTrue(DrawDirection.LEFT_TO_RIGHT.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(0f, 0.5f, 1f, 0.5f)))
-        assertTrue(DrawDirection.RIGHT_TO_LEFT.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(1f, 0.5f, 0f, 0.5f)))
-        assertTrue(DrawDirection.TOP_TO_BOTTOM.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(0.5f, 0f, 0.5f, 1f)))
-        assertTrue(DrawDirection.BOTTOM_TO_TOP.let { DirectionMath.axisFor(it) }.contentEquals(floatArrayOf(0.5f, 1f, 0.5f, 0f)))
-    }
-
-    @Test
-    fun unsupportedDirectionsFallBackToTheDiagonal() {
-        val fallback = DirectionMath.axisFor(DrawDirection.CENTER_OUT)
-        assertTrue(fallback.contentEquals(DirectionMath.axisFor(DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT)))
-        val clockwise = DirectionMath.axisFor(DrawDirection.CLOCKWISE)
-        assertTrue(clockwise.contentEquals(fallback))
-    }
-
-    @Test
-    fun anchorForMatchesTheAxisStart() {
-        for (direction in listOf(
-            DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT, DrawDirection.LEFT_TO_RIGHT,
-            DrawDirection.TOP_TO_BOTTOM, DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT,
-        )) {
-            val axis = DirectionMath.axisFor(direction)
-            val anchor = DirectionMath.anchorFor(direction)
-            assertEquals(axis[0], anchor[0], 0f)
-            assertEquals(axis[1], anchor[1], 0f)
-        }
-    }
-
-    @Test
-    fun isDiagonalFlagsOnlyTheCornerAxes() {
-        assertTrue(DirectionMath.isDiagonal(DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT))
-        assertTrue(DirectionMath.isDiagonal(DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT))
-        assertFalse(DirectionMath.isDiagonal(DrawDirection.LEFT_TO_RIGHT))
-        assertFalse(DirectionMath.isDiagonal(DrawDirection.CENTER_OUT))
-        assertFalse(DirectionMath.isDiagonal(DrawDirection.CLOCKWISE))
-    }
-
-    @Test
-    fun sweepStartAngleDerivesFromTheDirectionAnchor() {
-        // Spin directions keep the historical top start; every other direction starts
-        // where its anchor sits (Android arcTo degrees, Y-down).
-        assertEquals(-90f, DirectionMath.sweepStartAngle(DrawDirection.CLOCKWISE), 1e-4f)
-        assertEquals(-90f, DirectionMath.sweepStartAngle(DrawDirection.COUNTER_CLOCKWISE), 1e-4f)
-        assertEquals(-90f, DirectionMath.sweepStartAngle(DrawDirection.TOP_TO_BOTTOM), 1e-4f)
-        assertEquals(180f, DirectionMath.sweepStartAngle(DrawDirection.LEFT_TO_RIGHT), 1e-4f)
-        assertEquals(0f, DirectionMath.sweepStartAngle(DrawDirection.RIGHT_TO_LEFT), 1e-4f)
-        assertEquals(90f, DirectionMath.sweepStartAngle(DrawDirection.BOTTOM_TO_TOP), 1e-4f)
-        assertEquals(-135f, DirectionMath.sweepStartAngle(DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT), 1e-4f)
     }
 }

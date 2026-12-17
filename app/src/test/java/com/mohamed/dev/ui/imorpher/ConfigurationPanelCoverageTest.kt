@@ -1,7 +1,6 @@
 package com.mohamed.dev.ui.imorpher
 
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
@@ -10,6 +9,8 @@ import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.StartPointStrategy
 import com.imorpher.vectormorph.core.model.TimingMode
 import com.imorpher.vectormorph.core.model.ViewportNormalization
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.mohamed.dev.ui.imorpher.showcase.AlignmentKind
@@ -90,16 +91,14 @@ class ConfigurationPanelCoverageTest {
 
     @Test
     fun customOnlyEntriesStayOutOfEveryPanelPicker() {
-        // DrawOrderStrategy.CUSTOM requires an editor next to its dropdown, so only the
-        // plain entries reach the pickers.
+        // PaintOrder.Custom requires an editor next to its dropdown, so only the plain
+        // entries reach the pickers.
+        assertEquals(ShowcaseOptions.basePaintOrders, ShowcaseOptions.drawOrders.dropLast(1))
         assertEquals(
-            DrawOrderStrategy.entries.filter { it != DrawOrderStrategy.CUSTOM },
-            ShowcaseOptions.drawOrders,
-        )
-        assertEquals(
-            DrawOrderStrategy.entries.filter { it != DrawOrderStrategy.CUSTOM },
+            ShowcaseOptions.basePaintOrders,
             ShowcaseOptions.staggerOrders,
         )
+        assertEquals(PaintOrder.Custom(emptyList()), ShowcaseOptions.drawOrders.last())
         assertTrue(
             "custom arc offsets are an editor, not a dropdown entry",
             ShowcaseOptions.strokeAnchors.none { it is StrokeReveal.StrokeAnchor.Custom },

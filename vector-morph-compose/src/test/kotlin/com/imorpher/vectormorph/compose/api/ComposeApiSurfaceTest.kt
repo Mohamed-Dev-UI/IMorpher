@@ -82,23 +82,7 @@ class ComposeApiSurfaceTest {
         assertNotNull(MorphPrecompiler)
     }
 
-    // ------------------------------------------------------------------ deprecation surface (task 15)
-
-    @Test
-    fun rememberVectorAnimationDefinitionOverloadIsDeprecated() {
-        val methods = Class.forName("com.imorpher.vectormorph.compose.VectorAnimationEntryKt")
-            .declaredMethods.filter { it.name == "rememberVectorAnimation" }
-        val overload = methods.filter {
-            it.parameterTypes.firstOrNull() == Class.forName("com.imorpher.vectormorph.compose.VectorAnimationDefinition")
-        }
-        assertTrue("the definition-keyed overload must exist: $methods", overload.isNotEmpty())
-        for (method in overload) {
-            assertTrue(
-                "rememberVectorAnimation(definition, ...) is parameter-ignored; it must be deprecated",
-                method.isAnnotationPresent(Deprecated::class.java),
-            )
-        }
-    }
+    // ------------------------------------------------------------------ reflective surface probes
 
     @Test
     fun morphIconHasNoShadowingAnimationParameter() {
@@ -128,26 +112,18 @@ private suspend fun precompilerApiProbe() {
 }
 
 /**
- * Never invoked: pure compile-time coverage of the composable entry points. The deprecated
- * definition overload stays type-checked here on purpose (surface probe), so the deprecation
- * warning is suppressed at this one deliberate call.
+ * Never invoked: pure compile-time coverage of the composable entry points.
  */
-@Suppress("unused", "DEPRECATION")
+@Suppress("unused")
 @Composable
 private fun composableApiSurfaceProbe(
     from: ImageVector,
     to: ImageVector,
-    definition: VectorAnimationDefinition,
 ) {
     val progress = rememberVectorAnimation(
         targetProgress = 1f,
         animationSpec = tween(400),
         motionPreference = MotionPreference.FULL,
-    )
-    // Deprecated overload (task 15): kept for surface probing only.
-    val definitionProgress = rememberVectorAnimation(
-        animation = definition,
-        targetProgress = 0.5f,
     )
     val settle = rememberMorphAnimation(
         selected = true,
@@ -376,7 +352,7 @@ private fun composableApiSurfaceProbe(
     )
 
     // Referenced so the derived values are not optimized away in review; no runtime meaning.
-    check(definitionProgress.value.isFinite() && settle.value.isFinite())
+    check(settle.value.isFinite())
 }
 
 private fun icon(name: String): ImageVector =

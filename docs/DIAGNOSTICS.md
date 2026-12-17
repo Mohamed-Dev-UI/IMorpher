@@ -1,4 +1,4 @@
-# Diagnostics, Debugging, and Cache Control (0.4.0)
+# Diagnostics, Debugging, and Cache Control (0.5.0)
 
 ## Planning reports
 
@@ -118,22 +118,8 @@ MorphConfiguration(
 )
 ```
 
-`MorphDebugOptions` (the 0.3 name) is a deprecated typealias for `DebugConfig`; removal in 0.5.
-
-The resolution-warning banner paints whenever `debug` is non-null and warnings were
-recorded — not gated behind the anchor/arrow toggles.
-
-| Legacy `DrawResolutionWarning` | Meaning (seam only) |
-| --- | --- |
-| `START_OVERRIDES_DIRECTION` | An explicit start anchor overrode the direction's implicit anchor. |
-| `ANCHOR_IGNORED_BY_MODE` | The mode (e.g. `OUTSIDE_IN`) does not use the start anchor. |
-| `CENTER_OUT_DIRECTION_ON_STROKE` | A sweep-only direction appeared on a stroke reveal. |
-| `MISSING_CONCRETE_ANCHOR` | `start = AUTO` + `direction = CUSTOM` anchored top-left. |
-| `CUSTOM_ANIMATION_FAILED` | The custom callback threw; it is now disabled. |
-
-Frame-time resolution warnings are readable from the renderer's test seam; for app-side
-checks prefer `DirectionMath.resolve(start, direction, mode)` directly (pure). The
-showcase surfaces this in `DrawConflictHint`.
+`DebugConfig` is `DebugConfig?` on `MorphConfiguration.debug`; null disables debug
+rendering.
 
 ## Plan cache and memory
 

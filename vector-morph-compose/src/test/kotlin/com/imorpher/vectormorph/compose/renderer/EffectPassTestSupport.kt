@@ -13,7 +13,6 @@ import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimatio
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.config.AnimationConfig
-import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.plan.MorphPlan
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 
@@ -50,7 +49,6 @@ internal fun renderWithResolvedEffects(
             colorSpace = config.paint.colorSpace,
             staggerDelay = animation.staggerDelay,
             staggerOrder = animation.staggerOrder,
-            customDrawOrder = config.ordering.paintOrder.customNames(),
             timingMode = config.ordering.timing,
         ).evaluate(progress.coerceIn(0f, 1f), frame)
     }

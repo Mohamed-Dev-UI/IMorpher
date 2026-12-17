@@ -3,8 +3,8 @@ package com.imorpher.vectormorph.core.animation
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.interpolation.ColorInterpolator
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.plan.MorphPlan
 import com.imorpher.vectormorph.core.plan.PairKind
 import com.imorpher.vectormorph.core.reveal.DrawOrder
@@ -75,8 +75,7 @@ class TimelineEvaluator(
     plan: MorphPlan,
     private val colorSpace: ColorInterpolationSpace,
     staggerDelay: Float = animation.staggerDelay,
-    staggerOrder: DrawOrderStrategy = animation.staggerOrder,
-    customDrawOrder: List<String> = emptyList(),
+    staggerOrder: PaintOrder = animation.staggerOrder,
     private val timingMode: TimingMode = TimingMode.BY_PATH_LENGTH,
 ) {
     private val tracks: List<VectorAnimation.Track> = animation.tracks
@@ -121,7 +120,7 @@ class TimelineEvaluator(
     private var maxGroupLength = 0f
 
     init {
-        val order = DrawOrder.orderIndices(plan, staggerOrder, customDrawOrder)
+        val order = DrawOrder.orderIndices(plan, staggerOrder)
         order.forEachIndexed { rank, pairIndex -> pathOrderRanks[pairIndex] = rank }
         plan.pairs.forEachIndexed { i, pair ->
             val length = maxOf(pair.fromPath?.totalLength ?: 0f, pair.toPath?.totalLength ?: 0f)

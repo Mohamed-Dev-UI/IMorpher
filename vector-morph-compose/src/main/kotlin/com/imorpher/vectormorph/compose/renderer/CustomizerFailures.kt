@@ -5,9 +5,8 @@ package com.imorpher.vectormorph.compose.renderer
  * callbacks that threw and were disabled.
  *
  * The renderer never lets a failing per-frame callback crash a draw: the first exception disables
- * that callback instance and is recorded here (and as a
- * [com.imorpher.vectormorph.core.reveal.DrawResolutionWarning.CUSTOM_ANIMATION_FAILED] warning on
- * the frame). This object is a diagnostics/test seam, not a configuration knob.
+ * that callback instance and is recorded here. This object is a diagnostics/test seam, not a
+ * configuration knob.
  */
 object CustomizerFailures {
 

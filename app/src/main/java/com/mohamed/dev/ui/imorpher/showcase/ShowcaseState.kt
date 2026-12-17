@@ -11,10 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.MorphDebugOptions
 import com.imorpher.vectormorph.core.model.config.DebugConfig
 import com.imorpher.vectormorph.core.model.config.DiagnosticsConfig
 import com.imorpher.vectormorph.core.model.config.GeometryConfig
@@ -98,7 +96,7 @@ class ShowcaseState {
     var colorSpace by mutableStateOf(ColorInterpolationSpace.SRGB)
     var startPoint by mutableStateOf(StartPointStrategy.AUTO)
     var pathDirection by mutableStateOf(PathDirectionStrategy.AUTO)
-    var drawOrder by mutableStateOf(DrawOrderStrategy.AUTO)
+    var drawOrder by mutableStateOf<PaintOrder>(PaintOrder.DeclarationOrder)
     var viewportNormalization by mutableStateOf(ViewportNormalization.STRETCH)
 
     // --- geometry budget
@@ -136,7 +134,9 @@ class ShowcaseState {
 
     // --- stagger / order
     var staggerDelay by mutableStateOf(0f)
-    var staggerOrder by mutableStateOf(DrawOrderStrategy.AUTO)
+    var staggerOrder by mutableStateOf<PaintOrder>(
+        PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT),
+    )
 
     // --- transform (VectorAnimator playground)
     var startScale by mutableStateOf(0.7f)
@@ -276,17 +276,39 @@ object ShowcaseOptions {
         FillReveal.Sweep(startAngle = -90f, clockwise = false),
         FillReveal.PathTraversal,
     )
-    val staggerOrders = DrawOrderStrategy.entries.filter { it != DrawOrderStrategy.CUSTOM }
+    val basePaintOrders: List<PaintOrder> = listOf(
+        PaintOrder.DeclarationOrder,
+        PaintOrder.ByName,
+        PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT),
+        PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT),
+        PaintOrder.Spatial(SpatialAxis.BOTTOM_LEFT_TO_TOP_RIGHT),
+        PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT),
+        PaintOrder.Spatial(SpatialAxis.CLOCKWISE),
+        PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE),
+        PaintOrder.Spatial(SpatialAxis.LEFT_TO_RIGHT),
+        PaintOrder.Spatial(SpatialAxis.RIGHT_TO_LEFT),
+        PaintOrder.Spatial(SpatialAxis.TOP_TO_BOTTOM),
+        PaintOrder.Spatial(SpatialAxis.BOTTOM_TO_TOP),
+    )
+    val staggerOrders: List<PaintOrder> = basePaintOrders
     val tintModes = TintMode.entries
 
     val startPoints = StartPointStrategy.entries
     val pathDirections = PathDirectionStrategy.entries
-    val drawOrders = DrawOrderStrategy.entries.filter { it != DrawOrderStrategy.CUSTOM }
+    val drawOrders: List<PaintOrder> = basePaintOrders + PaintOrder.Custom(emptyList())
     val viewportNormalizations = ViewportNormalization.entries
     val alignments = AlignmentKind.entries
     val specKinds = AnimationSpecKind.entries
 
     val colorSpacesLabeled = listOf("SRGB", "Linear sRGB", "OKLab", "OKLCH")
+}
+
+/** Human-readable label for a typed paint order. */
+fun PaintOrder.label(): String = when (this) {
+    PaintOrder.DeclarationOrder -> "Declaration order"
+    PaintOrder.ByName -> "By name"
+    is PaintOrder.Spatial -> axis.name.lowercase().replace('_', ' ')
+    is PaintOrder.Custom -> "Custom"
 }
 
 /** Human-readable label for a typed stroke anchor. */
@@ -378,7 +400,10 @@ fun ShowcaseState.toConfiguration(): MorphConfiguration = MorphConfiguration(
     ),
     paint = PaintConfig(colorSpace = colorSpace),
     ordering = OrderingConfig(
-        paintOrder = toPaintOrder(),
+        paintOrder = when (val order = drawOrder) {
+            is PaintOrder.Custom -> PaintOrder.Custom(customDrawOrderNames)
+            else -> order
+        },
         timing = timing,
         defaultFill = fillReveal,
     ),
@@ -386,31 +411,13 @@ fun ShowcaseState.toConfiguration(): MorphConfiguration = MorphConfiguration(
     // The playgrounds let a caller pair any effect with any icon. Unsupported combinations
     // are reported as diagnostics instead of crashing the showcase at composition time.
     diagnostics = DiagnosticsConfig.Permissive,
-    debug = toDebugOptions(),
+    debug = toDebugConfig(),
 )
 
-/** Maps the legacy playground paint-order pickers onto the single [PaintOrder] home. */
-private fun ShowcaseState.toPaintOrder(): PaintOrder = when (drawOrder) {
-    DrawOrderStrategy.BY_NAME -> PaintOrder.ByName
-    DrawOrderStrategy.CUSTOM -> PaintOrder.Custom(customDrawOrderNames)
-    DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT, DrawOrderStrategy.BY_POSITION ->
-        PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT)
-    DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT -> PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT)
-    DrawOrderStrategy.BOTTOM_LEFT_TO_TOP_RIGHT -> PaintOrder.Spatial(SpatialAxis.BOTTOM_LEFT_TO_TOP_RIGHT)
-    DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT -> PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT)
-    DrawOrderStrategy.CLOCKWISE -> PaintOrder.Spatial(SpatialAxis.CLOCKWISE)
-    DrawOrderStrategy.COUNTER_CLOCKWISE -> PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE)
-    DrawOrderStrategy.LEFT_TO_RIGHT -> PaintOrder.Spatial(SpatialAxis.LEFT_TO_RIGHT)
-    DrawOrderStrategy.RIGHT_TO_LEFT -> PaintOrder.Spatial(SpatialAxis.RIGHT_TO_LEFT)
-    DrawOrderStrategy.TOP_TO_BOTTOM -> PaintOrder.Spatial(SpatialAxis.TOP_TO_BOTTOM)
-    DrawOrderStrategy.BOTTOM_TO_TOP -> PaintOrder.Spatial(SpatialAxis.BOTTOM_TO_TOP)
-    DrawOrderStrategy.AUTO, DrawOrderStrategy.BY_INDEX -> PaintOrder.DeclarationOrder
-}
-
 /** [MorphConfiguration.debug] value for the current state (null while overlays are off). */
-fun ShowcaseState.toDebugOptions(): MorphDebugOptions? {
+fun ShowcaseState.toDebugConfig(): DebugConfig? {
     if (!debugEnabled) return null
-    return MorphDebugOptions(
+    return DebugConfig(
         showPathPoints = showPathPoints,
         showPathNumbers = showPathNumbers,
         showBoundingBoxes = showBoundingBoxes,

@@ -38,8 +38,8 @@ class VectorAnimationBuilderEffectTest {
 
     @Test
     fun fillRevealHasNoDirectionField() {
-        // A fill reveal expresses axis/sweep, never a DrawDirection. There is no
-        // direction-inheritance channel from a sibling stroke track.
+        // A fill reveal expresses axis/sweep only. There is no direction-inheritance
+        // channel from a sibling stroke track.
         val anim = VectorAnimation {
             defaultEasing(LinearEasing)
             path("outline") {

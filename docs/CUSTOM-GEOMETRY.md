@@ -1,4 +1,4 @@
-# Custom Geometry, Clips, and Boolean Paths (0.4.0)
+# Custom Geometry, Clips, and Boolean Paths (0.5.0)
 
 ## The override callback
 
@@ -54,7 +54,7 @@ renderer's value for that property:
 - Deterministic and lightweight — no allocations you wouldn't do per-frame, no
   logging of exceptions you don't fix. A callback that throws is disabled
   process-wide after its first failure (`CustomizerFailures`) and the pair renders
-  normally; `DrawResolutionWarning.CUSTOM_ANIMATION_FAILED` is recorded.
+  normally.
 - `MissingPathBehavior.CUSTOM` requires the callback to return geometry for the
   unmatched paths; a missing result throws with the affected pair index instead of
   silently choosing a fallback.

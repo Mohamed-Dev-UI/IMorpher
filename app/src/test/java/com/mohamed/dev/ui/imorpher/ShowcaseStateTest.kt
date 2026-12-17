@@ -2,7 +2,6 @@ package com.mohamed.dev.ui.imorpher
 
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
@@ -10,6 +9,8 @@ import com.imorpher.vectormorph.core.model.PathMatchingStrategy
 import com.imorpher.vectormorph.core.model.StartPointStrategy
 import com.imorpher.vectormorph.core.model.TimingMode
 import com.imorpher.vectormorph.core.model.ViewportNormalization
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
@@ -28,7 +29,7 @@ import com.mohamed.dev.ui.imorpher.showcase.TintMode
 import com.mohamed.dev.ui.imorpher.showcase.toAlignment
 import com.mohamed.dev.ui.imorpher.showcase.toAnimationSpec
 import com.mohamed.dev.ui.imorpher.showcase.toConfiguration
-import com.mohamed.dev.ui.imorpher.showcase.toDebugOptions
+import com.mohamed.dev.ui.imorpher.showcase.toDebugConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -81,7 +82,7 @@ class ShowcaseStateTest {
         state.strokeAnchor = StrokeReveal.StrokeAnchor.End
         state.fillReveal = FillReveal.Radial
         state.staggerDelay = 0.2f
-        state.staggerOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT
+        state.staggerOrder = PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT)
         state.startScale = 1.4f
         state.endScale = 0.3f
         state.startRotation = 170f
@@ -91,7 +92,7 @@ class ShowcaseStateTest {
         state.colorEnabled = true
         state.startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_SOURCE
         state.pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.CLOCKWISE
-        state.drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.COUNTER_CLOCKWISE
+        state.drawOrder = PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE)
         state.viewportNormalization = com.imorpher.vectormorph.core.model.ViewportNormalization.FIT
         state.alignment = com.mohamed.dev.ui.imorpher.showcase.AlignmentKind.BOTTOM_CENTER
         state.debugEnabled = true
@@ -223,7 +224,7 @@ class ShowcaseStateTest {
             colorEnabled = true
             startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_TARGET
             pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.COUNTER_CLOCKWISE
-            drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.CLOCKWISE
+            drawOrder = PaintOrder.Spatial(SpatialAxis.CLOCKWISE)
             viewportNormalization = com.imorpher.vectormorph.core.model.ViewportNormalization.FIT
             alignment = com.mohamed.dev.ui.imorpher.showcase.AlignmentKind.TOP_CENTER
             debugEnabled = true
@@ -433,7 +434,7 @@ class ShowcaseStateTest {
             colorSpace = ColorInterpolationSpace.LINEAR_SRGB
             startPoint = StartPointStrategy.MATCH_TARGET
             pathDirection = PathDirectionStrategy.COUNTER_CLOCKWISE
-            drawOrder = DrawOrderStrategy.CUSTOM
+            drawOrder = PaintOrder.Custom(listOf("ring", "cross"))
             customDrawOrderNames = listOf("ring", "cross")
             viewportNormalization = ViewportNormalization.FIT
             segmentBudget = 12
@@ -504,17 +505,21 @@ class ShowcaseStateTest {
             val autoState = ShowcaseState().apply { staggerDelay = 0.2f }
             val autoSnippet = SnippetGenerator.generate(autoState, target)
             assertTrue(
-                "$target must emit the order argument at AUTO (stagger has no order default)",
-                autoSnippet.contains("stagger(0.2f, DrawOrderStrategy.AUTO)"),
+                "$target must emit the order argument even at the default",
+                autoSnippet.contains(
+                    "stagger(0.2f, PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT))",
+                ),
             )
             val orderedState = ShowcaseState().apply {
                 staggerDelay = 0.2f
-                staggerOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.COUNTER_CLOCKWISE
+                staggerOrder = PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE)
             }
             val orderedSnippet = SnippetGenerator.generate(orderedState, target)
             assertTrue(
                 "$target must emit the chosen order",
-                orderedSnippet.contains("stagger(0.2f, DrawOrderStrategy.COUNTER_CLOCKWISE)"),
+                orderedSnippet.contains(
+                    "stagger(0.2f, PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE))",
+                ),
             )
         }
     }
@@ -591,7 +596,7 @@ class ShowcaseStateTest {
             pathMatching = com.imorpher.vectormorph.core.model.PathMatchingStrategy.BY_GEOMETRY
             startPoint = com.imorpher.vectormorph.core.model.StartPointStrategy.MATCH_SOURCE
             pathDirection = com.imorpher.vectormorph.core.model.PathDirectionStrategy.CLOCKWISE
-            drawOrder = com.imorpher.vectormorph.core.model.DrawOrderStrategy.CUSTOM
+            drawOrder = PaintOrder.Custom(listOf("path[2]", "path[1]"))
             customDrawOrderNames = listOf("path[2]", "path[1]")
             missingPath = MissingPathBehavior.MORPH_FROM_NEAREST
             fallback = com.imorpher.vectormorph.core.model.FallbackStrategy.SCALE_CROSSFADE
@@ -649,12 +654,12 @@ class ShowcaseStateTest {
     }
 
     @Test
-    fun debugOptionsFollowTheMasterSwitch() {
+    fun debugConfigFollowsTheMasterSwitch() {
         val disabled = ShowcaseState().apply {
             showPathNumbers = true
             showDirection = true
         }
-        assertEquals(null, disabled.toDebugOptions())
+        assertEquals(null, disabled.toDebugConfig())
         val enabled = ShowcaseState().apply {
             debugEnabled = true
             showPathNumbers = true
@@ -667,7 +672,7 @@ class ShowcaseStateTest {
                 showDirection = true,
                 markerArcFraction = 0.3f,
             ),
-            enabled.toDebugOptions(),
+            enabled.toDebugConfig(),
         )
     }
 

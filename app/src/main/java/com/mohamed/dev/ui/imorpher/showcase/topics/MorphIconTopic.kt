@@ -27,7 +27,6 @@ import com.imorpher.vectormorph.compose.MorphIcon
 import com.imorpher.vectormorph.compose.MorphingIcon
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathMatchingStrategy
-import com.imorpher.vectormorph.core.model.StrokeFillStrategy
 import com.mohamed.dev.ui.imorpher.showcase.ApiSignature
 import com.mohamed.dev.ui.imorpher.showcase.ConfigurationPanel
 import com.mohamed.dev.ui.imorpher.showcase.CopySnippetButton
@@ -141,19 +140,18 @@ fun TintTransitionShowcase() {
 }
 
 /**
- * Stroke → fill handover strategies for outline↔filled pairs: pick one and toggle to watch
- * how the outline's paint is handed over to the target's fill.
+ * Stroke → fill handover for outline↔filled pairs: toggle and watch how the outline's paint
+ * is handed over to the target's fill.
  */
 @Composable
 fun StrokeFillShowcase() {
     var selected by remember { mutableStateOf(false) }
-    var strategy by remember { mutableStateOf(com.imorpher.vectormorph.core.model.StrokeFillStrategy.MORPH) }
     val (fromName, toName) = IconPairs.add
     ShowcaseCard {
         ShowcaseCardHeader(
             number = "03",
             title = "Stroke → fill handover",
-            description = "How an outline hands itself over to the fill: MORPH, CROSSFADE, DRAW, AUTO.",
+            description = "How an outline hands itself over to the target fill.",
         )
         ShowcaseRow(
             preview = {
@@ -172,15 +170,8 @@ fun StrokeFillShowcase() {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Text("$fromName → $toName", fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StrokeFillStrategy.entries.forEach { option ->
-                        Button(onClick = { strategy = option }) {
-                            Text(option.name.lowercase().replaceFirstChar { it.titlecase() })
-                        }
-                    }
-                }
                 Text(
-                    "Toggling plays handover under the chosen strategy.",
+                    "Toggling plays the stroke → fill handover.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

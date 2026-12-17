@@ -9,9 +9,9 @@ import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import org.junit.Assert.assertEquals
@@ -260,7 +260,7 @@ class TimelineEvaluatorParamsTest {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
             allPaths { alpha(0f, 1f, interval = 0f..1f) }
-            stagger(delay = 0.2f, order = DrawOrderStrategy.BY_INDEX)
+            stagger(delay = 0.2f, order = PaintOrder.DeclarationOrder)
         }
         val plan = plan(vector)
         val frame = EvaluatedFrame(plan)
@@ -281,7 +281,7 @@ class TimelineEvaluatorParamsTest {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
             allPaths { alpha(0f, 1f, interval = 0f..1f) }
-            stagger(delay = 0.3f, order = DrawOrderStrategy.BY_INDEX)
+            stagger(delay = 0.3f, order = PaintOrder.DeclarationOrder)
         }
         val plan = plan(vector)
         val frame = EvaluatedFrame(plan)
@@ -302,7 +302,7 @@ class TimelineEvaluatorParamsTest {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
             allPaths { alpha(0f, 1f) }
-            stagger(delay = 0.4f, order = DrawOrderStrategy.BY_INDEX)
+            stagger(delay = 0.4f, order = PaintOrder.DeclarationOrder)
         }
         val plan = MorphPlanner.plan(
             VectorCompiler.compile(vector), VectorCompiler.compile(vector),

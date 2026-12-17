@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.imorpher.vectormorph.core.geometry.ContourData
-import com.imorpher.vectormorph.core.model.DrawDirection
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.effect.ClipAxis
 import com.imorpher.vectormorph.core.model.effect.ClipReveal
@@ -20,7 +19,6 @@ import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.plan.PathPairPlan
 import com.imorpher.vectormorph.core.plan.interpolatedClipContours
-import com.imorpher.vectormorph.core.reveal.DirectionMath
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -34,10 +32,9 @@ import kotlin.math.min
  * [DrawScope] explicitly (inline member extensions cannot be invoked on a dispatch receiver
  * from another class), and stay inline: the per-frame reveal lambdas must not allocate.
  *
- * Clip reveal input is a typed [ClipReveal] ([ClipAxis] direction). Legacy `DrawDirection`
- * conversions stay internal. Fill reveal input is a typed [FillReveal]; [FillReveal.Linear]
- * carries its own [FillAxis] and feather band fraction (`0f` = hard clip, `0.15f` ≈ old fixed
- * band).
+ * Clip reveal input is a typed [ClipReveal] ([ClipAxis] direction). Fill reveal input is a
+ * typed [FillReveal]; [FillReveal.Linear] carries its own [FillAxis] and feather band
+ * fraction (`0f` = hard clip, `0.15f` ≈ fixed soft band).
  */
 internal class ClipPass(
     /** Immutable contour geometry as a Compose [Path] (the renderer's static cache). */
@@ -56,9 +53,6 @@ internal class ClipPass(
 
     /** Clip wedge for directional clip reveals. */
     private val wedgePath = Path()
-
-    /** Clip circle for radial clip reveals. */
-    private val radialPath = Path()
 
     /** Reused bounds scratch for the per-frame clip-reveal path. */
     private val boundsScratch = FloatArray(4)
@@ -141,13 +135,13 @@ internal class ClipPass(
     /**
      * Clips [block] to the pair's inherited group clip paths, optionally revealing the clip
      * itself along a directional moving edge when [progress] is mid-reveal. No contours or
-     * full progress draw unclipped.
+     * full progress draw unclipped. A null [clipAxis] defaults to top-left → bottom-right.
      */
     internal inline fun withClipReveal(
         drawScope: DrawScope,
         contours: List<ContourData>,
         progress: Float,
-        direction: DrawDirection,
+        clipAxis: ClipAxis?,
         block: DrawScope.() -> Unit,
     ) {
         if (contours.isEmpty()) { drawScope.block(); return }
@@ -171,7 +165,7 @@ internal class ClipPass(
                 // common case: no clip-reveal track) never walks every clip segment.
                 val box = boundsScratch
                 boundsInto(contours, box)
-                val axis = DirectionMath.axisFor(direction)
+                val axis = clipAxis.axisVector()
                 val width = (box[2] - box[0]).coerceAtLeast(1e-3f)
                 val height = (box[3] - box[1]).coerceAtLeast(1e-3f)
                 val ax = box[0] + axis[0] * width; val ay = box[1] + axis[1] * height
@@ -193,30 +187,6 @@ internal class ClipPass(
     }
 
     /**
-     * Clips [block] to an expanding circle centered in the given bounds — the fill-mode
-     * RADIAL and DrawMode.RADIAL reveal implementation.
-     */
-    internal inline fun withRadialClip(
-        drawScope: DrawScope,
-        minX: Float,
-        minY: Float,
-        maxX: Float,
-        maxY: Float,
-        progress: Float,
-        block: DrawScope.() -> Unit,
-    ) {
-        val p = progress.coerceIn(0f, 1f)
-        if (p <= 0.003f) return
-        if (p >= 0.997f) { drawScope.block(); return }
-        val centerX = (minX + maxX) * 0.5f
-        val centerY = (minY + maxY) * 0.5f
-        val radius = hypot(maxX - minX, maxY - minY) * 0.5f * p
-        radialPath.rewind()
-        radialPath.addOval(Rect(centerX - radius, centerY - radius, centerX + radius, centerY + radius))
-        drawScope.clipPath(radialPath) { block() }
-    }
-
-    /**
      * Clips [block] to the portion of the path box already reached by a fill reveal at
      * [progress]: directional/sweep masks grow across the interpolated bounds, radial
      * grows from the center. Used when a stroke reveal owns the whole path — the fill
@@ -230,8 +200,8 @@ internal class ClipPass(
      * - `Sweep(startAngle, clockwise)` → angular wedge clip from [startAngle]
      * - `PathTraversal` → no clip (block runs unclipped; handled elsewhere)
      *
-     * [feather] is the band fraction (0.15 ≈ old fixed band); only used by `Linear`.
-     */
+     * [feather] is the band fraction (0.15 ≈ historical fixed band); only used by `Linear`.
+ */
     internal inline fun withFillRevealClip(
         drawScope: DrawScope,
         progress: Float,
@@ -261,7 +231,7 @@ internal class ClipPass(
                 if (feather > 0f) {
                     featheredSweep(drawScope, p, fillReveal.axis, bMinX, bMinY, bMaxX, bMaxY, bandFraction = feather) { scope -> scope.block() }
                 } else {
-                    val axis = DirectionMath.axisFor(fillReveal.axis.toDrawDirection())
+                    val axis = fillReveal.axis.axisVector()
                     val ax0 = bMinX + axis[0] * w; val ay0 = bMinY + axis[1] * h
                     val ax1 = bMinX + axis[2] * w; val ay1 = bMinY + axis[3] * h
                     val ex = ax0 + (ax1 - ax0) * p
@@ -322,7 +292,7 @@ internal class ClipPass(
     ) {
         val w = (bMaxX - bMinX).coerceAtLeast(1e-3f)
         val h = (bMaxY - bMinY).coerceAtLeast(1e-3f)
-        val axisVec = DirectionMath.axisFor(axis.toDrawDirection())
+        val axisVec = axis.axisVector()
         val ax0 = bMinX + axisVec[0] * w; val ay0 = bMinY + axisVec[1] * h
         val ax1 = bMinX + axisVec[2] * w; val ay1 = bMinY + axisVec[3] * h
         val axisLen = hypot(ax1 - ax0, ay1 - ay0).coerceAtLeast(1e-3f)
@@ -355,12 +325,4 @@ internal class ClipPass(
         }
     }
 
-}
-
-/** Converts a [ClipAxis] to its [DrawDirection] vector for clip wedge math. */
-internal fun ClipAxis.toDrawDirection(): DrawDirection = when (this) {
-    ClipAxis.LEFT_TO_RIGHT -> DrawDirection.LEFT_TO_RIGHT
-    ClipAxis.RIGHT_TO_LEFT -> DrawDirection.RIGHT_TO_LEFT
-    ClipAxis.TOP_TO_BOTTOM -> DrawDirection.TOP_TO_BOTTOM
-    ClipAxis.BOTTOM_TO_TOP -> DrawDirection.BOTTOM_TO_TOP
 }

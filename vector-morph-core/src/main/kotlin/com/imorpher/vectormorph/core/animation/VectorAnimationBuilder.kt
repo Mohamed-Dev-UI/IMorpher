@@ -5,6 +5,8 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.animation.BrushChannel
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.ClipReveal
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.MorphEffect
@@ -98,8 +100,7 @@ class VectorAnimationBuilder internal constructor() {
     internal var staggerDelay: Float = 0f
 
     /** Order used to assign the stagger offsets (see [stagger]). */
-    internal var staggerOrder: com.imorpher.vectormorph.core.model.DrawOrderStrategy =
-        com.imorpher.vectormorph.core.model.DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT
+    internal var staggerOrder: PaintOrder = PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT)
 
     // ------------------------------------------------------------------ entry points
 
@@ -147,7 +148,10 @@ class VectorAnimationBuilder internal constructor() {
      * Offsets each path's timeline clock by `rank × [delay]` in [order] (rank 0 starts
      * immediately; the last rank is squeezed to still finish by progress 1).
      */
-    fun stagger(delay: Float, order: com.imorpher.vectormorph.core.model.DrawOrderStrategy) {
+    fun stagger(
+        delay: Float,
+        order: PaintOrder = PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT),
+    ) {
         staggerDelay = delay
         staggerOrder = order
     }

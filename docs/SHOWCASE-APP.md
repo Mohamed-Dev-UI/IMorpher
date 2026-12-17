@@ -1,6 +1,6 @@
 # Showcase app tour
 
-The `:app` module is a single-activity demo of everything **ImageVector Morph 0.4.0**
+The `:app` module is a single-activity demo of everything **ImageVector Morph 0.5.0**
 can do. Every screen drives the real library APIs — nothing is mocked. The four
 icon/vector playgrounds share one full-coverage configuration panel, while the
 shape/path paint playground exposes the endpoint paint contract directly.
@@ -19,9 +19,7 @@ The home screen lists six topic cards. Each card plays one of the library's visu
 signatures (a clip reveal for Diagnostics, a state-driven icon morph for MorphIcon,
 a scrubbed morph for MorphVector, a keyframed playhead for VectorAnimator, a pen
 reveal for DrawIcon, and a gradient/stroke shape morph for Shape & Path) and states
-what the topic covers: **N showcases A� 1 playground**, **1 playground** for a
-topic with only a playground, or **N diagnostic screens** for Diagnostics, which
-intentionally has no state-driven playground.
+what the topic covers.
 
 The top bar carries the shared **Reset playgrounds** action: it restores every
 playground state to defaults without leaving the app. Platform back (and the page's
@@ -49,7 +47,7 @@ as a plan-time diagnostic instead of crashing the app.
 | --- | --- |
 | State-driven icon morph | `MorphIcon` owns progress and retargets smoothly when state changes quickly; the toggle is the state. |
 | Tint transition | Endpoint colors interpolate across the morph; tint replaces all paint (fill, stroke, gradient) while keeping alpha. |
-| Stroke → fill handover | How an outline hands itself over to a fill: compose a `StrokeReveal` and a `FillReveal` on one timeline scope (the 0.3 `StrokeFillStrategy` knob is removed). |
+| Stroke → fill handover | How an outline hands itself over to a fill: compose a `StrokeReveal` and a `FillReveal` on one timeline scope. |
 | Chained icon retargeting | `MorphingIcon` always morphs from the **last settled** icon (never from a mid-flight frame); tap mid-morph to see it restart from the settle point. |
 | Motion preference | Full, reduced, crossfade-only, and instant preferences side by side for accessibility. |
 | Playground | Every parameter live. |
@@ -112,9 +110,9 @@ are geometry and endpoint brushes, not an `ImageVector` pairing.
 | Section | Controls |
 | --- | --- |
 | Matching | `pathMatching` dropdown (`BY_INDEX`, `BY_NAME`, `BY_ID`, `BY_GEOMETRY`, `BY_AREA`, `BY_CENTROID`, `AUTO`, `CUSTOM`); under `CUSTOM`, the source→target mapping editor (built from the pair's real compiled path names). |
-| Start & direction | `startPoint` strategy and `pathDirection` strategy. Per-path draw anchors live on the timeline's `StrokeReveal.AlongPath(anchor = ...)`; the legacy `customDrawAnchors` map is no longer a config field. |
-| Draw order & stagger | `drawOrder` paint-order picker (`BY_INDEX`, `BY_NAME`, spatial diagonals/axes, `CUSTOM` with a custom order editor built from real names) maps to `OrderingConfig.paintOrder`; `keepRenderOrder = true` is the 0.4 default (`DeclarationOrder`). Stagger (`delay`, `order`) is declared on the `VectorAnimation` timeline in each playground, not on the config. |
-| Paint & color | `colorSpace` interpolation (SRGB / linear sRGB / OKLab / OKLCH). The 0.3 `strokeFill` knob is removed — compose `StrokeReveal` + `FillReveal` on one scope. |
+| Start & direction | `startPoint` strategy and `pathDirection` strategy. Per-path draw anchors live on the timeline's `StrokeReveal.AlongPath(anchor = ...)`; pen anchors live on `StrokeReveal.AlongPath(anchor = ...)` (geometry alignment on `StartPointStrategy.CUSTOM` never anchors pens). |
+| Draw order & stagger | `drawOrder` paint-order picker (`DeclarationOrder`, `ByName`, spatial axes, `CUSTOM` with a custom order editor built from real names) maps to `OrderingConfig.paintOrder`. Stagger (`delay`, `order`) is declared on the `VectorAnimation` timeline in each playground, not on the config. |
+| Paint & color | `colorSpace` interpolation (SRGB / linear sRGB / OKLab / OKLCH). |
 | Fill reveal | `FillReveal` picker (Fade / Radial / Linear with axis + feather / Sweep with angle & wind / Path Traversal), mapped to `OrderingConfig.defaultFill`. |
 | Missing & fallback | `missingPath` behavior (fade / scale / collapse / keep / draw / custom) and `fallback` strategy when direct morphs are impossible. |
 | Timing & easing | `timing` (by path length / uniform / by command). The two spec-owning APIs (MorphIcon, DrawIcon) also get the duration slider (100–1500 ms) and overall spec shape (tween / linear tween / bouncy spring / no-bounce spring); manual-progress playgrounds show an explanatory note instead. |
@@ -156,4 +154,5 @@ app cannot drift from the library: a new enum value appears in the UI automatica
   debug overlays, cache and precompiler.
 * [CUSTOM-GEOMETRY.md](CUSTOM-GEOMETRY.md) — the custom callback and clip
   mechanics demonstrated in the "Custom geometry" and "Clip reveal" screens.
-* [MIGRATION-0.4.md](MIGRATION-0.4.md) — the 0.3 → 0.4 migration guide.
+* [tutorial/README.md](../tutorial/README.md) — 0.5.0 walkthroughs with compilable
+  examples and best-practice instructions.

@@ -332,9 +332,8 @@ class ShowcaseNavigationTest {
     // ------------------------------------------------------------------ curated screens round 2
 
     @Test
-    fun strokeFillShowcasePicksHandoverStrategy() {
+    fun strokeFillShowcaseRendersHandoverPreview() {
         renderShowcase(TopicId.MORPH_ICON, "morph-icon-fill")
-        clickFirstText("Crossfade")
         assertReachable(hasContentDescription("Stroke fill morph icon"), "stroke-fill preview")
     }
 

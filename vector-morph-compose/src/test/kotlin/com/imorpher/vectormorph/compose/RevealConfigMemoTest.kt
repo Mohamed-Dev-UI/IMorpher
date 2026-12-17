@@ -17,7 +17,6 @@ import com.imorpher.vectormorph.core.animation.TimelineEvaluator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.plan.MorphPlan
@@ -102,7 +101,6 @@ class RevealConfigMemoTest {
             colorSpace = config.paint.colorSpace,
             staggerDelay = animation.staggerDelay,
             staggerOrder = animation.staggerOrder,
-            customDrawOrder = config.ordering.paintOrder.customNames(),
             timingMode = config.ordering.timing,
         ).evaluate(progress, scene.frame)
         val bitmap = Bitmap.createBitmap(FRAME, FRAME, Bitmap.Config.ARGB_8888)

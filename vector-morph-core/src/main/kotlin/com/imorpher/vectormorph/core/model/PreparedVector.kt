@@ -145,11 +145,6 @@ class PreparedPath(
     val windingSigns: IntArray,
     /** Per-contour arc-length data (aligned with [contours]). */
     val arcLengths: List<com.imorpher.vectormorph.core.geometry.ArcLengthData>,
-    /**
-     * Per contour, the normalized arc fraction (0..1) of each [com.imorpher.vectormorph.core.model.PathStart]
-     * anchor (indexed by ordinal) — precomputed so reveal start points cost nothing at frame time.
-     */
-    val startFractions: List<FloatArray>,
 ) {
     val isEmpty: Boolean get() = contours.isEmpty()
 

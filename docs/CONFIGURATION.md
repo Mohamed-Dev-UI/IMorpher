@@ -1,9 +1,9 @@
-# Configuration Reference (0.4.0)
+# Configuration Reference (0.5.0)
 
-This document is the authoritative reference for every public parameter of IMorpher
-0.4.0: the fields of `MorphConfiguration` and its composed sub-configs, every sealed
-effect type, the start/direction/axis vocabulary, and the per-effect applicability
-matrix checked into [CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md).
+This document is the authoritative reference for every public parameter of IMorpher 0.5.0:
+the fields of `MorphConfiguration` and its composed sub-configs, every sealed effect type,
+the start/direction/axis vocabulary, and the per-effect applicability matrix checked into
+[CAPABILITY-MATRIX.md](CAPABILITY-MATRIX.md).
 
 The default constructor is `MorphConfiguration.Default` — a plain, well-behaved geometry
 morph with auto strategies. `MorphConfiguration` is a data class, so remember-style caching
@@ -70,14 +70,13 @@ Stroke↔fill choreography is **not** configured here: it is expressed by compos
 
 | Entry | Semantics |
 | --- | --- |
-| `DeclarationOrder` | Paint in vector declaration order (the 0.4 default; replaces `keepRenderOrder = true`). |
+| `DeclarationOrder` | Paint in vector declaration order (the default; replaces `keepRenderOrder = true`). |
 | `ByName` | Paint alphabetically by path name. |
 | `Spatial(axis: SpatialAxis)` | Paint by a corner/edge/angular sweep over path positions. `SpatialAxis` mirrors the content-transition `WipeDirection` vocabulary (10 entries; see the axis mapping table below). |
 | `Custom(names)` | Paint by an explicit path-name list; unknown names are ignored after a plan warning. |
 
-Render-only: `paintOrder` never invalidates a cached plan. Legacy adapters
-`PaintOrder.toDrawOrderStrategy()` and `PaintOrder.customNames()` remain for consumers
-still speaking `DrawOrderStrategy`.
+Render-only: `paintOrder` never invalidates a cached plan. Use `customNames()` to read the
+name list carried by `PaintOrder.Custom`; every other order returns an empty list.
 
 ### AnimationConfig
 
@@ -86,7 +85,7 @@ still speaking `DrawOrderStrategy`.
 | `timeline` | `VectorAnimation?` | `null` | The compiled timeline; null for a plain geometry/paint morph. |
 
 Stagger (`staggerDelay`, `staggerOrder`) lives **only** on the timeline — there is no
-config-level stagger in 0.4. `AnimationConfig` participates in the planning key via
+config-level stagger in 0.5. `AnimationConfig` participates in the planning key via
 `VectorAnimation.stableKey()`, so timelines fragment the plan cache; render-only fields
 (`paint`, `ordering`, `debug`) never do.
 
@@ -115,8 +114,18 @@ see diagnostics instead of a crash.
 | `showPathMatching` | `Boolean` | `false` | Cyan centroid→centroid matching lines. |
 | `markerArcFraction` | `Float` | `0f` | Magenta ring at each contour position `length × fraction` along representative contours (PathMeasure). `0` (default) and `1` draw nothing. |
 
-The resolution-warning banner paints whenever `debug` is non-null and warnings were
-recorded — not gated behind the anchor/arrow toggles.
+Enable during development, then remove before shipping UI:
+
+```kotlin
+MorphConfiguration(
+    debug = DebugConfig(
+        showPathNumbers = true,
+        showDirection = true,
+        showStartPoints = true,
+        markerArcFraction = 0.5f,
+    ),
+)
+```
 
 ---
 
@@ -317,25 +326,6 @@ Spatial paint orders (`PaintOrder.Spatial(axis)`) reuse the same 10-axis `Spatia
 vocabulary (`TOP_LEFT_TO_BOTTOM_RIGHT`, `TOP_RIGHT_TO_BOTTOM_LEFT`,
 `BOTTOM_LEFT_TO_TOP_RIGHT`, `BOTTOM_RIGHT_TO_TOP_LEFT`, `LEFT_TO_RIGHT`, `RIGHT_TO_LEFT`,
 `TOP_TO_BOTTOM`, `BOTTOM_TO_TOP`, `CLOCKWISE`, `COUNTER_CLOCKWISE`).
-
----
-
-## Legacy configuration (`MorphConfiguration.v03`)
-
-`MorphConfiguration.v03(...)` compiles a 0.3-style flat configuration into the composed 0.4
-model. It is deprecated in 0.4 (removal in 0.5) and returns `Pair<MorphConfiguration, List<String>>`
-(config + warnings). See [MIGRATION-0.4.md](MIGRATION-0.4.md) for the full mapping table
-and the removed-knob list.
-
-Notable mappings:
-- `keepRenderOrder = true` → `PaintOrder.DeclarationOrder`; `keepRenderOrder = false` maps
-  `drawOrder` to `OrderingConfig.paintOrder`.
-- `defaultFillMode`/`defaultFillDirection` → `OrderingConfig.defaultFill`.
-- `customStartOffsets` entries fold into `PairingConfig.customStartAlignments` (the modern map
-  wins on conflicts, with an extra warning).
-- Config-level `staggerDelay`/`staggerOrder`, `customDrawAnchors`, `directionTraversal`, and
-  an explicit `strokeFill` warn and are ignored. Stagger now lives on the timeline; pen
-  anchors live on `StrokeReveal.AlongPath`; stroke↔fill choreography on composed effects.
 
 ---
 

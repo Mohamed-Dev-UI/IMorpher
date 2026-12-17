@@ -3,6 +3,8 @@ package com.imorpher.vectormorph.core.animation
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.gradients.BrushSpec
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.ClipAxis
 import com.imorpher.vectormorph.core.model.effect.ClipReveal
 import com.imorpher.vectormorph.core.model.effect.FillReveal
@@ -14,34 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Codec v3 contract: the committed v1 fixture still decodes (its legacy reveal records are
- * validated and dropped), the v3 writer emits a version-3 header and never serializes
- * effects, and a round trip preserves timeline structure but starts with empty reveals.
+ * Codec v4 contract: the writer emits a version-4 header with typed stagger paint order
+ * and never serializes effects; a round trip preserves timeline structure but starts with
+ * reveal-less segments.
  */
-class CodecV2Test {
-
-    @Test
-    fun committedFixtureIsVersionOne() {
-        val bytes = fixtureBytes()
-
-        assertTrue("fixture must be non-empty", bytes.size > 8)
-        val header = java.io.DataInputStream(java.io.ByteArrayInputStream(bytes))
-        assertEquals(0x564D414E, header.readInt())
-        assertEquals("the golden fixture must stay at wire version 1", 1, header.readInt())
-    }
-
-    @Test
-    fun v1FixtureDecodesSuccessfullyAndDropsLegacyReveals() {
-        val decoded = VectorAnimationCodec.decode(fixtureBytes())
-
-        // The fixture exercises all three reveal kinds plus both brush channels, but
-        // effects are code: every decoded segment starts reveal-less.
-        assertEquals(4, decoded.tracks.size)
-        assertTrue(decoded.tracks.all { track -> track.segments.all { it.reveal == null } })
-        assertEquals(2, decoded.brushTracks.size)
-        assertTrue(decoded.brushTracks.any { it.channel == BrushChannel.STROKE })
-        assertTrue(decoded.brushTracks.any { it.channel == BrushChannel.FILL })
-    }
+class CodecV4Test {
 
     @Test
     fun roundTripPreservesStructureButNotEffects() {
@@ -73,12 +52,14 @@ class CodecV2Test {
     }
 
     @Test
-    fun encodingWritesVersionThreeHeaderAndDropsRevealRecords() {
+    fun encodingWritesVersionFourHeaderAndDropsRevealRecords() {
         val bytes = VectorAnimationCodec.encode(canonicalAnimation())
 
         val header = java.io.DataInputStream(java.io.ByteArrayInputStream(bytes))
         assertEquals(0x564D414E, header.readInt())
-        assertEquals(3, header.readInt())
+        assertEquals(4, header.readInt())
+        assertEquals(0.1f, header.readFloat(), 0f)
+        assertEquals(3, header.readUnsignedByte()) // PaintOrder.Custom tag
         // And the same bytes decode back into the same reveal-less structure.
         val decoded = VectorAnimationCodec.decode(bytes)
         assertEquals(canonicalAnimation().tracks.size, decoded.tracks.size)
@@ -96,15 +77,33 @@ class CodecV2Test {
 
     @Test
     fun decodedAnimationCarriesNoCustomizer() {
-        assertNotNull(VectorAnimationCodec.decode(fixtureBytes()))
-        assertEquals(null, VectorAnimationCodec.decode(fixtureBytes()).customizer)
+        val bytes = VectorAnimationCodec.encode(canonicalAnimation())
+        val decoded = VectorAnimationCodec.decode(bytes)
+        assertNotNull(decoded)
+        assertEquals(null, decoded.customizer)
     }
 
-    private fun fixtureBytes(): ByteArray =
-        javaClass.getResourceAsStream("/vman-v1-canonical.vman")?.use { it.readBytes() }
-            ?: error("missing golden fixture vman-v1-canonical.vman")
+    @Test
+    fun decodedStaggerCustomOrderRoundTrips() {
+        val animation = VectorAnimation {
+            defaultEasing(LinearEasing)
+            stagger(delay = 0.1f, order = PaintOrder.Custom(listOf("filled", "drawn")))
+        }
+        val decoded = VectorAnimationCodec.decode(VectorAnimationCodec.encode(animation))
+        assertEquals(PaintOrder.Custom(listOf("filled", "drawn")), decoded.staggerOrder)
+    }
 
-    /** Mirrors the fixture animation: every reveal kind, both brush channels, a keyframe pair. */
+    @Test
+    fun decodedSpatialStaggerAxisRoundTrips() {
+        val animation = VectorAnimation {
+            defaultEasing(LinearEasing)
+            stagger(delay = 0.06f, order = PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT))
+        }
+        val decoded = VectorAnimationCodec.decode(VectorAnimationCodec.encode(animation))
+        assertEquals(PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT), decoded.staggerOrder)
+    }
+
+    /** Every reveal kind, both brush channels, keyframe pair, and custom stagger order. */
     private fun canonicalAnimation(): VectorAnimation = VectorAnimation {
         defaultEasing(LinearEasing)
         at(0f) { alpha = 0f }
@@ -131,5 +130,6 @@ class CodecV2Test {
             interval = 0f..1f,
         )
         strokeColor(from = Color.Green, to = Color.Magenta, interval = 0f..0.5f)
+        stagger(delay = 0.1f, order = PaintOrder.Custom(listOf("filled", "drawn")))
     }
 }

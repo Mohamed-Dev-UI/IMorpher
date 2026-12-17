@@ -15,7 +15,6 @@ import com.imorpher.vectormorph.core.interpolation.ColorInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PreparedPath
@@ -30,6 +29,7 @@ import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.model.config.OrderingConfig
 import com.imorpher.vectormorph.core.model.config.PaintOrder
 import com.imorpher.vectormorph.core.model.config.PairingConfig
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import com.imorpher.vectormorph.core.plan.PairKind
 import com.imorpher.vectormorph.core.reveal.DrawOrder
@@ -124,7 +124,7 @@ class MorphPlanningTest {
         assertEquals(listOf("ghost"), issue.pathNames)
         assertEquals(com.imorpher.vectormorph.core.plan.IssueSeverity.WARNING, issue.severity)
         assertTrue(plan.report.compatibility.warnings.contains(issue.message))
-        val order = DrawOrder.orderIndices(plan, DrawOrderStrategy.CUSTOM, listOf("ghost", "right"))
+        val order = DrawOrder.orderIndices(plan, PaintOrder.Custom(listOf("ghost", "right")))
         assertEquals(listOf("right", "left"), order.map { plan.pairs[it].toPath?.name ?: plan.pairs[it].fromPath?.name })
 
         val partialPlan = MorphPlanner.plan(
@@ -135,7 +135,7 @@ class MorphPlanningTest {
             ),
         )
         assertTrue(partialPlan.report.issues.none { it.category == "custom-order-name-not-found" })
-        val partialOrder = DrawOrder.orderIndices(partialPlan, DrawOrderStrategy.CUSTOM, listOf("right"))
+        val partialOrder = DrawOrder.orderIndices(partialPlan, PaintOrder.Custom(listOf("right")))
         assertEquals(
             listOf("right", "left"),
             partialOrder.map { partialPlan.pairs[it].toPath?.name ?: partialPlan.pairs[it].fromPath?.name },
@@ -406,7 +406,6 @@ class MorphPlanningTest {
             contourLengths = source.contourLengths,
             windingSigns = source.windingSigns,
             arcLengths = source.arcLengths,
-            startFractions = source.startFractions,
         )
         val groupedVector = PreparedVector(
             compiled.viewportWidth, compiled.viewportHeight, compiled.defaultWidth, compiled.defaultHeight,
@@ -467,7 +466,7 @@ class MorphPlanningTest {
         val plan = MorphPlanner.plan(prepared, prepared)
 
         val order = com.imorpher.vectormorph.core.reveal.DrawOrder.orderIndices(
-            plan, DrawOrderStrategy.AUTO, emptyList(),
+            plan, PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT),
         )
 
         assertEquals(1, order[0])
@@ -489,7 +488,7 @@ class MorphPlanningTest {
                     interval = 0f..0.82f,
                 )
             }
-            stagger(delay = 0.15f, order = DrawOrderStrategy.BY_INDEX)
+            stagger(delay = 0.15f, order = PaintOrder.DeclarationOrder)
         }
         val frame = EvaluatedFrame(plan)
 
@@ -528,7 +527,7 @@ class MorphPlanningTest {
                     interval = 0f..0.7f,
                 )
             }
-            stagger(delay = 0.08f, order = DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT)
+            stagger(delay = 0.08f, order = PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT))
         }
         val evaluator = TimelineEvaluator(
             animation, plan, ColorInterpolationSpace.SRGB, timingMode = TimingMode.UNIFORM,
@@ -702,7 +701,7 @@ class MorphPlanningTest {
                 alpha(from = 0.15f, to = 1f, interval = 0.55f..0.85f)
                 fill(FillReveal.Radial, interval = 0.6f..0.95f)
             }
-            stagger(delay = 0.08f, order = DrawOrderStrategy.CLOCKWISE)
+            stagger(delay = 0.08f, order = PaintOrder.Spatial(SpatialAxis.CLOCKWISE))
         }
         val evaluator = TimelineEvaluator(animation, plan, ColorInterpolationSpace.SRGB, timingMode = TimingMode.UNIFORM)
         return evaluator to EvaluatedFrame(plan)

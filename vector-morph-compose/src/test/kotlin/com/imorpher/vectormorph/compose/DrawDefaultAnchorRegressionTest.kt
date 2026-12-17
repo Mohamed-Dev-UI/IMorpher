@@ -16,16 +16,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Regression probes for the start/direction anchor contract (start/direction coordination
- * plan, Tasks 1 + 3).
+ * Regression probes for the typed stroke anchor contract:
  *
- * **Target Contract rule 3:** an explicit `PathStart.START` means *literal arc position 0* of
- * the normalized contour regardless of `DrawDirection`; `PathStart.AUTO` (the DSL/`DrawConfig`
- * default) derives the anchor from the direction table — top-left for `AUTO` direction, which
- * is exactly what the old explicit `START` default used to render. The Task 1 parity probe
- * (`START ≡ AUTO`) therefore expired by design and is re-derived here as pixel-layout probes
- * on a contour whose arc 0 is not its top-left region, plus an equality probe that keeps the
- * DSL defaults pinned to the AUTO sentinel they must remain.
+ * - an explicit `StrokeAnchor` anchors its own region,
+ * - the effect-less default pen anchors the bounds' top-left region,
+ * - the default `drawProgress()` track matches an explicit top-left effect and stays
+ *   distinct from an explicit literal `StrokeAnchor.Start` anchor,
+ * - `OutsideIn` reveals from both contour ends.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

@@ -1,8 +1,8 @@
 package com.imorpher.vectormorph.core.model.effect
 
 /**
- * A single visual outcome applied to a morph scope. Effects replace the flat
- * DrawMode/PathStart/DrawDirection/FillMode/StrokeFillStrategy/TimingMode knobs.
+ * A single visual outcome applied to a morph scope. Effects describe the visual outcome
+ * directly instead of a bag of flat mode/direction/start knobs.
  *
  * Each effect carries exactly what it consumes, so invalid combinations are
  * unrepresentable at compile time — e.g. "fill direction" only exists on fill modes

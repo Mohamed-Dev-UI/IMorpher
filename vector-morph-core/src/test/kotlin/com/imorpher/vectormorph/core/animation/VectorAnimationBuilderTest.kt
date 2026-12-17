@@ -6,9 +6,10 @@ import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.TimingMode
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
@@ -215,10 +216,10 @@ class VectorAnimationBuilderTest {
     fun staggerSettingsAreKeptOnTheBuiltAnimation() {
         val animation = VectorAnimation {
             defaultEasing(LinearEasing)
-            stagger(delay = 0.12f, order = DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT)
+            stagger(delay = 0.12f, order = PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT))
         }
         assertEquals(0.12f, animation.staggerDelay, 0f)
-        assertEquals(DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT, animation.staggerOrder)
+        assertEquals(PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT), animation.staggerOrder)
     }
 
     @Test

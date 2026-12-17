@@ -1,6 +1,5 @@
 package com.imorpher.vectormorph.core.model.config
 
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.TimingMode
 import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
@@ -47,25 +46,6 @@ data class OrderingConfig(
     /** Fill reveal used when a fill track carries no explicit reveal. */
     val defaultFill: FillReveal = FillReveal.Linear(FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT),
 )
-
-/** Legacy adapter for paint-order consumers that still speak [DrawOrderStrategy]. */
-fun PaintOrder.toDrawOrderStrategy(): DrawOrderStrategy = when (this) {
-    PaintOrder.DeclarationOrder -> DrawOrderStrategy.BY_INDEX
-    PaintOrder.ByName -> DrawOrderStrategy.BY_NAME
-    is PaintOrder.Custom -> DrawOrderStrategy.CUSTOM
-    is PaintOrder.Spatial -> when (axis) {
-        SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT -> DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT
-        SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT -> DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT
-        SpatialAxis.BOTTOM_LEFT_TO_TOP_RIGHT -> DrawOrderStrategy.BOTTOM_LEFT_TO_TOP_RIGHT
-        SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT -> DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT
-        SpatialAxis.LEFT_TO_RIGHT -> DrawOrderStrategy.LEFT_TO_RIGHT
-        SpatialAxis.RIGHT_TO_LEFT -> DrawOrderStrategy.RIGHT_TO_LEFT
-        SpatialAxis.TOP_TO_BOTTOM -> DrawOrderStrategy.TOP_TO_BOTTOM
-        SpatialAxis.BOTTOM_TO_TOP -> DrawOrderStrategy.BOTTOM_TO_TOP
-        SpatialAxis.CLOCKWISE -> DrawOrderStrategy.CLOCKWISE
-        SpatialAxis.COUNTER_CLOCKWISE -> DrawOrderStrategy.COUNTER_CLOCKWISE
-    }
-}
 
 /** Explicit names carried by [PaintOrder.Custom], empty for every other order. */
 fun PaintOrder.customNames(): List<String> = (this as? PaintOrder.Custom)?.names.orEmpty()

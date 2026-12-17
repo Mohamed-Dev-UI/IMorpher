@@ -2,6 +2,8 @@ package com.imorpher.vectormorph.core.animation
 
 import androidx.compose.ui.graphics.Brush
 import com.imorpher.vectormorph.core.gradients.BrushSpec
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.MorphEffect
 
 /**
@@ -78,8 +80,7 @@ class VectorAnimation internal constructor(
     /** Normalized delay between ordered path animations. */
     val staggerDelay: Float = 0f,
     /** Order used to assign stagger offsets. */
-    val staggerOrder: com.imorpher.vectormorph.core.model.DrawOrderStrategy =
-        com.imorpher.vectormorph.core.model.DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT,
+    val staggerOrder: PaintOrder = PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT),
     /** Optional per-pair custom rendering callback. */
     val customizer: CustomVectorAnimation? = null,
     /**

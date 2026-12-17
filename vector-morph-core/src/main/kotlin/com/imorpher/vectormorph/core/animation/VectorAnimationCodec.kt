@@ -8,6 +8,8 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 
 /**
  * Versioned, deterministic binary representation of a [VectorAnimation]. A vector itself is
@@ -19,17 +21,14 @@ import java.io.EOFException
  * are rejected with a descriptive exception. Built-in solid, linear, radial, and sweep brushes
  * are fully supported.
  *
- * Wire format: version 3 writes code-defined tracks (segments carry typed effect payloads
- * that are resolved at plan time, never serialized); v1/v2 legacy reveal records are
- * discarded on decode (no effects/customizer survive). Easings bake into 257 samples.
- * Custom render callbacks and custom `Brush`es are rejected at encode time.
- * Version 1 files still decode; they simply re-encode as version 3. There is no version-3 →
- * version-1 writer.
+ * Wire format version 4 writes code-defined tracks: effects are never serialized, so a decoded
+ * timeline starts with reveal-less segments and no customizer. Stagger ordering is stored as a
+ * typed paint order (declaration, name, spatial axis, or custom name list).
  */
 object VectorAnimationCodec {
     private const val MAGIC = 0x564D414E // VMAN
-    private const val VERSION = 3
-    private const val MIN_SUPPORTED_VERSION = 1
+    private const val VERSION = 4
+    private const val MIN_SUPPORTED_VERSION = 4
     private const val EASING_SAMPLES = 257
     private const val MAX_ITEMS = 100_000
 
@@ -45,9 +44,8 @@ object VectorAnimationCodec {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { out ->
             out.writeInt(MAGIC); out.writeInt(VERSION)
-            out.writeBoolean(false) // slot reserved, was appearanceOnly ≤ 0.2
             out.writeFloat(animation.staggerDelay)
-            out.writeUTF(animation.staggerOrder.name)
+            writePaintOrder(out, animation.staggerOrder)
             out.writeInt(animation.tracks.size)
             animation.tracks.forEach { track ->
                 writeTarget(out, track.target); out.writeUTF(track.prop.name)
@@ -56,8 +54,6 @@ object VectorAnimationCodec {
                     out.writeFloat(segment.start); out.writeFloat(segment.end)
                     out.writeFloat(segment.from); out.writeFloat(segment.to)
                     writeEasing(out, segment.easing)
-                    // Version 3: effects are code-defined; reveal records are never written.
-                    out.writeBoolean(false)
                 }
             }
             out.writeInt(animation.brushTracks.size)
@@ -95,9 +91,8 @@ object VectorAnimationCodec {
             require(version in MIN_SUPPORTED_VERSION..VERSION) {
                 "Unsupported vector animation definition version $version"
             }
-            input.readBoolean() // slot reserved, was appearanceOnly ≤ 0.2 — read and discarded
             val staggerDelay = input.readFloat()
-            val staggerOrder = enumValue<com.imorpher.vectormorph.core.model.DrawOrderStrategy>(input.readUTF())
+            val staggerOrder = readPaintOrder(input)
 
             val trackCount = readCount(input)
             val tracks = ArrayList<VectorAnimation.Track>(trackCount)
@@ -110,11 +105,6 @@ object VectorAnimationCodec {
                     val start = input.readFloat(); val end = input.readFloat()
                     val from = input.readFloat(); val to = input.readFloat()
                     val easing = readEasing(input)
-                    if (input.readBoolean()) {
-                        // Legacy reveal record: validate and consume, but decoded timelines
-                        // start with no effects (effects are code, not data).
-                        if (version == 1) discardVersionOneReveal(input) else discardVersionTwoReveal(input, prop)
-                    }
                     segments.add(VectorAnimation.Segment(start, end, from, to, easing, reveal = null))
                 }
                 tracks.add(VectorAnimation.Track(target, prop, segments))
@@ -139,33 +129,28 @@ object VectorAnimationCodec {
         }
     }
 
-    /**
-     * Version-1 reveal record: mode/start/direction string slots followed by the nullable fill
-     * pair, regardless of the record's property. Every slot is enum-validated, then dropped.
-     */
-    private fun discardVersionOneReveal(input: DataInputStream) {
-        enumValue<com.imorpher.vectormorph.core.model.DrawMode>(input.readUTF())
-        enumValue<com.imorpher.vectormorph.core.model.PathStart>(input.readUTF())
-        enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(input.readUTF())
-        readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.FillMode>(it) }
-        readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(it) }
+    /** Tagged union encoding of [PaintOrder] (stagger order). */
+    private fun writePaintOrder(out: DataOutputStream, order: PaintOrder) {
+        when (order) {
+            PaintOrder.DeclarationOrder -> out.writeByte(0)
+            PaintOrder.ByName -> out.writeByte(1)
+            is PaintOrder.Spatial -> {
+                out.writeByte(2); out.writeUTF(order.axis.name)
+            }
+            is PaintOrder.Custom -> {
+                out.writeByte(3); out.writeInt(order.names.size)
+                order.names.forEach(out::writeUTF)
+            }
+        }
     }
 
-    /** Version-2 typed reveal record: the fields the property consumed, validated and dropped. */
-    private fun discardVersionTwoReveal(input: DataInputStream, prop: PropKey) {
-        when (prop) {
-            PropKey.DRAW_PROGRESS -> {
-                enumValue<com.imorpher.vectormorph.core.model.DrawMode>(input.readUTF())
-                enumValue<com.imorpher.vectormorph.core.model.PathStart>(input.readUTF())
-                enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(input.readUTF())
-            }
-            PropKey.FILL_PROGRESS -> {
-                readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.FillMode>(it) }
-                readNullableEnum(input)?.let { enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(it) }
-            }
-            PropKey.CLIP_PROGRESS -> enumValue<com.imorpher.vectormorph.core.model.DrawDirection>(input.readUTF())
-            else -> throw IllegalStateException("Reveal record on non-reveal property ${prop.name}")
-        }
+    /** Inverse of [writePaintOrder]; unknown tags and names abort the decode. */
+    private fun readPaintOrder(input: DataInputStream): PaintOrder = when (input.readUnsignedByte()) {
+        0 -> PaintOrder.DeclarationOrder
+        1 -> PaintOrder.ByName
+        2 -> PaintOrder.Spatial(enumValue<SpatialAxis>(input.readUTF()))
+        3 -> PaintOrder.Custom(List(readCount(input)) { input.readUTF() })
+        else -> throw IllegalArgumentException("Unknown paint order tag")
     }
 
     /** Tagged union encoding of [AnimationTarget]; tags 0..4, unknown tags fail decode. */
@@ -186,7 +171,7 @@ object VectorAnimationCodec {
         2 -> AnimationTarget.Path(input.readUTF(), input.readInt())
         3 -> AnimationTarget.PathIndex(input.readInt())
         4 -> AnimationTarget.Group(input.readUTF())
-        else -> error("Unknown animation target tag")
+        else -> throw IllegalArgumentException("Unknown animation target tag")
     }
 
     /**
@@ -229,7 +214,7 @@ object VectorAnimationCodec {
             readColors(input), readStops(input), input.readFloat(), input.readFloat(), input.readFloat(),
         )
         3 -> BrushSpec.Sweep(readColors(input), readStops(input), input.readFloat(), input.readFloat())
-        else -> error("Unknown brush tag")
+        else -> throw IllegalArgumentException("Unknown brush tag")
     }
 
     /** Length-prefixed color list. */
@@ -279,13 +264,6 @@ object VectorAnimationCodec {
             return values[i] + (values[i + 1] - values[i]) * t
         }
     }
-
-    /** Null flag + enum name. */
-    private fun writeNullableEnum(out: DataOutputStream, value: String?) {
-        out.writeBoolean(value != null); value?.let(out::writeUTF)
-    }
-    /** Inverse of [writeNullableEnum]. */
-    private fun readNullableEnum(input: DataInputStream): String? = if (input.readBoolean()) input.readUTF() else null
 
     /** Enum lookup by name; unknown names abort the decode. */
     private inline fun <reified T : Enum<T>> enumValue(name: String): T = enumValueOf(name)

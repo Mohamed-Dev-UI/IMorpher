@@ -12,7 +12,6 @@ import com.imorpher.vectormorph.core.model.FallbackStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
-import com.imorpher.vectormorph.core.model.StrokeFillStrategy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -21,7 +20,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Planner-level behavior: fallback strategies, hole preservation, stroke/fill choreography. */
+/** Planner-level behavior: fallback strategies, hole preservation, viewport + reports. */
 class MorphPlannerFallbackTest {
 
     private fun triangle(offset: Float = 0f) = listOf(
@@ -217,20 +216,6 @@ class MorphPlannerFallbackTest {
             val toPlan = pair.toPath!!
             assertEquals(compiledTo.paths[0].windingSigns.toList(), toPlan.windingSigns.toList())
         }
-    }
-
-    // ------------------------------------------------------------------ stroke ↔ fill
-
-    @Test
-    fun strokeFillAutoChoreographsOutlineToFilledTransitions() {
-        val outline = vector("from", "a" to triangle(), stroked = true)
-        val filled = vector("to", "b" to triangle())
-
-        val plan = plan(outline, filled)
-        assertTrue("outline → filled must draw first", plan.pairs.single().strokeFillDraw)
-
-        val reverse = plan(filled, outline)
-        assertFalse("filled → outline must not use draw choreography", reverse.pairs.single().strokeFillDraw)
     }
 
     // ------------------------------------------------------------------ viewport + reports

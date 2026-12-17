@@ -2,6 +2,8 @@ package com.mohamed.dev.ui.imorpher.showcase
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.json.JSONObject
 import kotlin.enums.EnumEntries
@@ -65,7 +67,7 @@ object ShowcaseStatePersistence {
         put("strokeAnchor", strokeAnchorKey(state.strokeAnchor))
         put("fillReveal", state.fillReveal.label())
         put("staggerDelay", state.staggerDelay.toDouble())
-        put("staggerOrder", state.staggerOrder.name)
+        put("staggerOrder", paintOrderKey(state.staggerOrder))
         put("startScale", state.startScale.toDouble())
         put("endScale", state.endScale.toDouble())
         put("startRotation", state.startRotation.toDouble())
@@ -75,7 +77,7 @@ object ShowcaseStatePersistence {
         put("colorEnabled", state.colorEnabled)
         put("startPoint", state.startPoint.name)
         put("pathDirection", state.pathDirection.name)
-        put("drawOrder", state.drawOrder.name)
+        put("drawOrder", paintOrderKey(state.drawOrder))
         put("viewportNormalization", state.viewportNormalization.name)
         put("segmentBudget", state.segmentBudget ?: -1)
         put("simplificationTolerance", state.simplificationTolerance.toDouble())
@@ -142,7 +144,12 @@ object ShowcaseStatePersistence {
                 it.label() == json.optString("fillReveal", fillReveal.label())
             } ?: fillReveal
             staggerDelay = parseNumber(json, "staggerDelay", staggerDelay)
-            staggerOrder = parseEnum(json.optString("staggerOrder", staggerOrder.name), staggerOrder, DrawOrderEntries)
+            customDrawOrderNames = names(json.optJSONArray("customDrawOrder"))
+            staggerOrder = parsePaintOrder(
+                json.optString("staggerOrder", paintOrderKey(staggerOrder)),
+                staggerOrder,
+                customDrawOrderNames,
+            )
             startScale = parseNumber(json, "startScale", startScale)
             endScale = parseNumber(json, "endScale", endScale)
             startRotation = parseNumber(json, "startRotation", startRotation)
@@ -152,7 +159,11 @@ object ShowcaseStatePersistence {
             colorEnabled = json.optBoolean("colorEnabled", colorEnabled)
             startPoint = parseEnum(json.optString("startPoint", startPoint.name), startPoint, StartPointEntries)
             pathDirection = parseEnum(json.optString("pathDirection", pathDirection.name), pathDirection, PathDirectionEntries)
-            drawOrder = parseEnum(json.optString("drawOrder", drawOrder.name), drawOrder, DrawOrderEntries)
+            drawOrder = parsePaintOrder(
+                json.optString("drawOrder", paintOrderKey(drawOrder)),
+                drawOrder,
+                customDrawOrderNames,
+            )
             viewportNormalization = parseEnum(
                 json.optString("viewportNormalization", viewportNormalization.name),
                 viewportNormalization, ViewportNormalizationEntries)
@@ -167,7 +178,6 @@ object ShowcaseStatePersistence {
                 json.optJSONArray("mappings"),
                 { obj -> PathMappingEdit(obj.optString("source"), obj.optString("target")) },
             )
-            customDrawOrderNames = names(json.optJSONArray("customDrawOrder"))
             debugEnabled = json.optBoolean("debugEnabled", debugEnabled)
             showPathPoints = json.optBoolean("showPathPoints", showPathPoints)
             showPathNumbers = json.optBoolean("showPathNumbers", showPathNumbers)
@@ -262,6 +272,26 @@ object ShowcaseStatePersistence {
         is StrokeReveal.StrokeAnchor.Custom -> "Custom.${anchor.arcFraction}"
     }
 
+    /** Stable persistence key for a typed paint order. */
+    private fun paintOrderKey(order: PaintOrder): String = when (order) {
+        PaintOrder.DeclarationOrder -> "DeclarationOrder"
+        PaintOrder.ByName -> "ByName"
+        is PaintOrder.Spatial -> "Spatial.${order.axis.name}"
+        is PaintOrder.Custom -> "Custom"
+    }
+
+    /** Parses [paintOrderKey]; unknown keys keep [fallback]. `Custom` carries [customNames]. */
+    private fun parsePaintOrder(raw: String, fallback: PaintOrder, customNames: List<String>): PaintOrder {
+        if (raw == "DeclarationOrder") return PaintOrder.DeclarationOrder
+        if (raw == "ByName") return PaintOrder.ByName
+        if (raw == "Custom") return PaintOrder.Custom(customNames)
+        if (raw.startsWith("Spatial.")) {
+            val axisName = raw.removePrefix("Spatial.")
+            SpatialAxis.entries.firstOrNull { it.name == axisName }?.let { return PaintOrder.Spatial(it) }
+        }
+        return fallback
+    }
+
     /** Only the anchors the playground offers are restorable; unknown keys keep [fallback]. */
     private fun parseStrokeAnchor(raw: String, fallback: StrokeReveal.StrokeAnchor): StrokeReveal.StrokeAnchor =
         ShowcaseOptions.strokeAnchors.firstOrNull { strokeAnchorKey(it) == raw } ?: fallback
@@ -273,7 +303,6 @@ object ShowcaseStatePersistence {
     private val FallbackEntries = com.imorpher.vectormorph.core.model.FallbackStrategy.entries
     private val TimingEntries = com.imorpher.vectormorph.core.model.TimingMode.entries
     private val ColorSpaceEntries = com.imorpher.vectormorph.core.model.ColorInterpolationSpace.entries
-    private val DrawOrderEntries = com.imorpher.vectormorph.core.model.DrawOrderStrategy.entries
     private val StartPointEntries = com.imorpher.vectormorph.core.model.StartPointStrategy.entries
     private val PathDirectionEntries = com.imorpher.vectormorph.core.model.PathDirectionStrategy.entries
     private val ViewportNormalizationEntries = com.imorpher.vectormorph.core.model.ViewportNormalization.entries

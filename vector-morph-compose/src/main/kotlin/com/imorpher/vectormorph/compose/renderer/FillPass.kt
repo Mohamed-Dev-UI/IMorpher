@@ -10,22 +10,19 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import com.imorpher.vectormorph.core.animation.PathFrameValues
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
-import com.imorpher.vectormorph.core.model.DrawDirection
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.TimingMode
-import com.imorpher.vectormorph.core.model.effect.FillAxis
+import com.imorpher.vectormorph.core.model.effect.ClipAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.plan.ContourPairPlan
 import com.imorpher.vectormorph.core.plan.PathPairPlan
-import com.imorpher.vectormorph.core.reveal.DirectionMath
-import com.imorpher.vectormorph.core.reveal.DrawResolutionWarning
 import kotlin.math.hypot
 import kotlin.math.max
 
 /**
- * Fill pass: paints filled geometry, including every fill-reveal mode (fade, radial, linear,
- * sweep, and stroke-driven path traversal) and the two-leg asymmetric composite that keeps
- * fill-rule holes intact while geometry morphs.
+ * Fill pass: paints filled geometry, including every typed fill-reveal effect (fade, radial,
+ * linear, sweep, and stroke-driven path traversal) and the two-leg asymmetric composite that
+ * keeps fill-rule holes intact while geometry morphs.
  *
  * Reveal masks are clip operations on scratch [maskPath], so the underlying brush stays a real
  * (possibly gradient) brush and reveals correctly. The pass owns the fill scratch paths and the
@@ -34,11 +31,9 @@ import kotlin.math.max
  *
  * Reveal input is a typed [FillReveal] (from the timeline track or the pair's applied effect,
  * falling back to [com.imorpher.vectormorph.core.model.config.OrderingConfig.defaultFill]).
- * Legacy `FillMode`/`DrawDirection` are derived internally and never cross the pass boundary.
  *
- * `FillReveal.PathTraversal` reads only its own `FILL_PROGRESS` track — the hidden cross-slot
- * read of the stroke slot is deleted. Fill traversal uses default Forward/Start semantics and
- * is no longer steered by a sibling stroke reveal.
+ * `FillReveal.PathTraversal` reads only its own `FILL_PROGRESS` track — fill traversal uses
+ * default Forward/Start semantics and is not steered by a sibling stroke reveal.
  */
 internal class FillPass(
     private val clips: ClipPass,
@@ -127,8 +122,7 @@ internal class FillPass(
      *
      * [fillReveal] is the active typed fill effect (timeline track first, pair-level applied
      * effect second, [com.imorpher.vectormorph.core.model.config.OrderingConfig.defaultFill] last).
-     * [drawProgress]/[fillProgress] are the raw NaN-filtered timeline properties, and [warnings]
-     * collects what a reveal could not resolve.
+     * [drawProgress]/[fillProgress] are the raw NaN-filtered timeline properties.
      */
     fun drawMorph(
         drawScope: DrawScope,
@@ -146,23 +140,17 @@ internal class FillPass(
         fillProgress: Float?,
         clipContours: List<ContourData>,
         clipProgress: Float,
-        clipDirection: DrawDirection,
+        clipAxis: ClipAxis?,
         bMinX: Float, bMinY: Float, bMaxX: Float, bMaxY: Float,
         fromExtras: List<ContourData>,
         toExtras: List<ContourData>,
-        warnings: (List<DrawResolutionWarning>) -> Unit,
     ) {
         if (result is GradientInterpolator.Result.None || alpha <= 0.003f) return
         // A stroke reveal with no explicit fill track owns the WHOLE path: the fill
-        // follows the same reveal progress, otherwise a filled icon (AdditemSolid)
-        // stays fully painted at draw progress 0 — the pen draws the outline of a
-        // shape that should still be invisible.
+        // follows the same reveal progress, otherwise a filled icon stays fully painted
+        // at draw progress 0 — the pen draws an outline that should still be invisible.
         val effectiveFill = fillProgress
             ?: when {
-                // StrokeFillStrategy.MORPH: the fill grows with the morph while the stroke
-                // shrinks, sweeping the shape in behind the vanishing outline.
-                pair.strokeFillMorph -> morphT.coerceIn(0f, 1f)
-                pair.strokeFillDraw -> ((morphT - 0.45f) / 0.55f).coerceIn(0f, 1f)
                 drawProgress != null -> drawProgress
                 else -> 1f
             }
@@ -173,14 +161,13 @@ internal class FillPass(
             // Custom replacement geometry is also filled as one combined path so a
             // custom contour that punches a hole keeps working (same fill rule).
             val combined = contoursFillPath(customFillContours, t.pathFillType)
-            clips.withClipReveal(drawScope, clipContours, clipProgress, clipDirection) {
+            clips.withClipReveal(drawScope, clipContours, clipProgress, clipAxis) {
                 paintFillWithReveal(
                     drawScope,
                     combined, result, alpha, effectiveFill, fillReveal,
                     customBox[0], customBox[1], customBox[2], customBox[3], strokeWidth,
                     t, props,
                     timing = timing,
-                    warnings = warnings,
                 )
             }
             return
@@ -196,7 +183,7 @@ internal class FillPass(
         val fromLegAlpha = (alpha * componentFrom * fadeAlpha * if (isCrossfade) 1f else 1f - morphT).coerceIn(0f, 1f)
         val toLegAlpha = (alpha * componentTo * fadeAlpha * if (isCrossfade) 1f else morphT).coerceIn(0f, 1f)
         val revealActive = effectiveFill < 0.997f
-        clips.withClipReveal(drawScope, clipContours, clipProgress, clipDirection) {
+        clips.withClipReveal(drawScope, clipContours, clipProgress, clipAxis) {
             // A leg paints whenever its side has ANY geometry: paired contours,
             // unmatched contours, or both (fully unmatched pairs fade entirely
             // through the legs).
@@ -244,14 +231,13 @@ internal class FillPass(
     ) {
         if (result is GradientInterpolator.Result.None || side.fillAlpha <= 0f) return
         // One fill path for every contour: solid icons rely on the fill rule to punch
-        // their inner symbol out of the fill (the plus inside AddCircleSolid is a hole,
-        // not painted geometry), which only works when contours are filled together.
+        // their inner symbol out of the fill, which only works when contours are filled together.
         drawScope.paintFillDirect(staticFillPath(side), result, alpha * side.fillAlpha * fillAlphaOverride)
     }
 
     /**
      * Fills one single-sided path that appears or disappears mid-morph, sweeping in behind
-     * the pen through [paintFillWithReveal]; [clipProgress]/[clipDirection] carry the path's
+     * the pen through [paintFillWithReveal]; [clipProgress]/[clipAxis] carry the path's
      * own inherited group clip and [alpha] is the path-level alpha before the side's own.
      */
     fun drawMissingSide(
@@ -262,15 +248,14 @@ internal class FillPass(
         fillProgress: Float,
         fillReveal: FillReveal?,
         clipProgress: Float,
-        clipDirection: DrawDirection,
+        clipAxis: ClipAxis?,
         props: PathFrameValues,
         timing: TimingMode = TimingMode.UNIFORM,
-        warnings: (List<DrawResolutionWarning>) -> Unit,
     ) {
         if (result is GradientInterpolator.Result.None || side.fillAlpha <= 0f) return
         // The fill covers the WHOLE side (all contours in one path so fill-rule
         // holes survive): paint it exactly once, outside the per-contour stroke loop.
-        clips.withClipReveal(drawScope, side.clipContours, clipProgress, clipDirection) {
+        clips.withClipReveal(drawScope, side.clipContours, clipProgress, clipAxis) {
             paintFillWithReveal(
                 drawScope,
                 staticFillPath(side),
@@ -283,7 +268,6 @@ internal class FillPass(
                 side,
                 props,
                 timing = timing,
-                warnings = warnings,
             )
         }
     }
@@ -308,7 +292,6 @@ internal class FillPass(
         fillProgress: Float,
         fillReveal: FillReveal?,
         timing: TimingMode = TimingMode.UNIFORM,
-        warnings: (List<DrawResolutionWarning>) -> Unit,
     ) {
         val box = clips.boundsOf(contours)
         val combined = contoursFillPath(contours, side.pathFillType)
@@ -321,12 +304,11 @@ internal class FillPass(
             combined, result, alpha, fillProgress, fillReveal,
             box[0], box[1], box[2], box[3], strokeWidth, side, props,
             timing = timing,
-            warnings = warnings,
         )
     }
 
     /**
-     * Fills [path] honoring the fill reveal mode. Masking uses clip ops — the underlying
+     * Fills [path] honoring the typed fill reveal. Masking uses clip ops — the underlying
      * brush stays a real (possibly gradient) brush, so gradients reveal correctly.
      */
     private fun paintFillWithReveal(
@@ -341,7 +323,6 @@ internal class FillPass(
         t: PreparedPath,
         props: PathFrameValues,
         timing: TimingMode = TimingMode.UNIFORM,
-        warnings: (List<DrawResolutionWarning>) -> Unit,
     ) {
         val prog = fillProgress.coerceIn(0f, 1f)
         if (prog <= 0.003f) return
@@ -382,7 +363,7 @@ internal class FillPass(
                         scope.paintFillDirect(path, result, alpha)
                     }
                 } else {
-                    val axisVec = DirectionMath.axisFor(axis.toDrawDirection())
+                    val axisVec = axis.axisVector()
                     val ax0 = bMinX + axisVec[0] * w; val ay0 = bMinY + axisVec[1] * h
                     val ax1 = bMinX + axisVec[2] * w; val ay1 = bMinY + axisVec[3] * h
                     val ex = ax0 + (ax1 - ax0) * prog
@@ -421,9 +402,7 @@ internal class FillPass(
 
             FillReveal.PathTraversal -> {
                 // Fill boundary follows the path traversal: paint the *revealed* stroke path
-                // with a wide brush in the fill color. Reads only its own FILL_PROGRESS track
-                // — the hidden cross-slot read of the stroke slot is deleted. Default Forward/
-                // Start semantics apply (no stroke reveal steering).
+                // with a wide brush in the fill color. Reads only its own FILL_PROGRESS track.
                 val width = max(w, h) * 1.2f + strokeWidth
                 fun paintTraversal(revealed: Path) {
                     if (revealed.isEmpty) return
@@ -451,7 +430,6 @@ internal class FillPass(
                                 cp = null,
                                 timingMode = timing,
                                 closed = contour.closed,
-                                warnings = warnings,
                             )
                         )
                     }
@@ -465,7 +443,6 @@ internal class FillPass(
                             totalPathLength = t.totalLength,
                             staticArc = staticArc,
                             closed = t.contours.all { it.closed },
-                            warnings = warnings,
                         )
                     )
                 }
@@ -538,16 +515,4 @@ internal inline fun animatedBrushResult(
             GradientInterpolator.Result.Crossfade(primary, secondary, progress)
         else -> fallback()
     }
-}
-
-/** Converts a [FillAxis] to its [DrawDirection] vector for clip/wedge math. */
-internal fun FillAxis.toDrawDirection(): DrawDirection = when (this) {
-    FillAxis.LEFT_TO_RIGHT -> DrawDirection.LEFT_TO_RIGHT
-    FillAxis.RIGHT_TO_LEFT -> DrawDirection.RIGHT_TO_LEFT
-    FillAxis.TOP_TO_BOTTOM -> DrawDirection.TOP_TO_BOTTOM
-    FillAxis.BOTTOM_TO_TOP -> DrawDirection.BOTTOM_TO_TOP
-    FillAxis.TOP_LEFT_TO_BOTTOM_RIGHT -> DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
-    FillAxis.TOP_RIGHT_TO_BOTTOM_LEFT -> DrawDirection.TOP_RIGHT_TO_BOTTOM_LEFT
-    FillAxis.BOTTOM_LEFT_TO_TOP_RIGHT -> DrawDirection.BOTTOM_LEFT_TO_TOP_RIGHT
-    FillAxis.BOTTOM_RIGHT_TO_TOP_LEFT -> DrawDirection.BOTTOM_RIGHT_TO_TOP_LEFT
 }

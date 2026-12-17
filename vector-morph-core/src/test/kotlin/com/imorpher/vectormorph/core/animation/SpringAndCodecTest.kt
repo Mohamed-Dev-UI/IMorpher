@@ -9,7 +9,8 @@ import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.gradients.linearGradientSpecAtAngle
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import org.junit.Assert.assertEquals
@@ -140,7 +141,7 @@ class SpringAndCodecTest {
                 BrushSpec.Sweep(listOf(Color.Green, Color.Yellow), null, 8f, 8f),
             )
             path("body") { strokeColor(Color.Black, Color.White) }
-            stagger(0.1f, DrawOrderStrategy.COUNTER_CLOCKWISE)
+            stagger(0.1f, PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE))
         }
 
         val decoded = VectorAnimationCodec.decode(VectorAnimationCodec.encode(source))

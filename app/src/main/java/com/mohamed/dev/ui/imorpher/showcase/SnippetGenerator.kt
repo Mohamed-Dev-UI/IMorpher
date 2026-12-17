@@ -3,7 +3,6 @@ package com.mohamed.dev.ui.imorpher.showcase
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MotionPreference
 import com.imorpher.vectormorph.core.model.PathDirectionStrategy
@@ -190,30 +189,17 @@ object SnippetGenerator {
         }
         if (ordering.isNotEmpty()) args += "ordering = OrderingConfig(${ordering.joinToString(", ")})"
 
-        toDebugOptions()?.let { args += debugArg(it) }
+        toDebugConfig()?.let { args += debugArg(it) }
         return args
     }
 
     /** Paint-order expression for the current picker selection (null at the default). */
-    private fun paintOrderCode(state: ShowcaseState): String? = when (state.drawOrder) {
-        DrawOrderStrategy.AUTO, DrawOrderStrategy.BY_INDEX -> null
-        DrawOrderStrategy.BY_NAME -> "PaintOrder.ByName"
-        DrawOrderStrategy.CUSTOM ->
+    private fun paintOrderCode(state: ShowcaseState): String? = when (val order = state.drawOrder) {
+        PaintOrder.DeclarationOrder -> null
+        PaintOrder.ByName -> "PaintOrder.ByName"
+        is PaintOrder.Spatial -> "PaintOrder.Spatial(SpatialAxis.${order.axis.name})"
+        is PaintOrder.Custom ->
             "PaintOrder.Custom(listOf(${state.customDrawOrderNames.joinToString(", ") { "\"$it\"" }}))"
-        DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT,
-        DrawOrderStrategy.BY_POSITION -> "PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT)"
-        DrawOrderStrategy.TOP_RIGHT_TO_BOTTOM_LEFT ->
-            "PaintOrder.Spatial(SpatialAxis.TOP_RIGHT_TO_BOTTOM_LEFT)"
-        DrawOrderStrategy.BOTTOM_LEFT_TO_TOP_RIGHT ->
-            "PaintOrder.Spatial(SpatialAxis.BOTTOM_LEFT_TO_TOP_RIGHT)"
-        DrawOrderStrategy.BOTTOM_RIGHT_TO_TOP_LEFT ->
-            "PaintOrder.Spatial(SpatialAxis.BOTTOM_RIGHT_TO_TOP_LEFT)"
-        DrawOrderStrategy.CLOCKWISE -> "PaintOrder.Spatial(SpatialAxis.CLOCKWISE)"
-        DrawOrderStrategy.COUNTER_CLOCKWISE -> "PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE)"
-        DrawOrderStrategy.LEFT_TO_RIGHT -> "PaintOrder.Spatial(SpatialAxis.LEFT_TO_RIGHT)"
-        DrawOrderStrategy.RIGHT_TO_LEFT -> "PaintOrder.Spatial(SpatialAxis.RIGHT_TO_LEFT)"
-        DrawOrderStrategy.TOP_TO_BOTTOM -> "PaintOrder.Spatial(SpatialAxis.TOP_TO_BOTTOM)"
-        DrawOrderStrategy.BOTTOM_TO_TOP -> "PaintOrder.Spatial(SpatialAxis.BOTTOM_TO_TOP)"
     }
 
     /**
@@ -338,13 +324,18 @@ object SnippetGenerator {
         FillReveal.PathTraversal -> "FillReveal.PathTraversal"
     }
 
-    /**
-     * Draw-order suffix for the `stagger(delay, order)` DSL call — ALWAYS emitted, because
-     * [VectorAnimationBuilder.stagger] has no default for the order argument (AUTO is a valid
-     * argument and compiles fine, unlike omission).
-     */
-    private fun staggerOrderSuffix(state: ShowcaseState): String =
-        ", DrawOrderStrategy.${state.staggerOrder.name}"
+    /** Draw-order suffix for the `stagger(delay, order)` DSL call. */
+    private fun staggerOrderSuffix(state: ShowcaseState): String {
+        val order = state.staggerOrder
+        val code = when (order) {
+            PaintOrder.DeclarationOrder -> "PaintOrder.DeclarationOrder"
+            PaintOrder.ByName -> "PaintOrder.ByName"
+            is PaintOrder.Spatial -> "PaintOrder.Spatial(SpatialAxis.${order.axis.name})"
+            is PaintOrder.Custom ->
+                "PaintOrder.Custom(listOf(${state.customDrawOrderNames.joinToString(", ") { "\"$it\"" }}))"
+        }
+        return ", $code"
+    }
 
     // ------------------------------------------------------------------ formatting
 

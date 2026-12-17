@@ -24,7 +24,8 @@ import androidx.compose.ui.unit.dp
 import com.imorpher.vectormorph.compose.VectorAnimationDefinition
 import com.imorpher.vectormorph.compose.VectorAnimator
 import com.imorpher.vectormorph.core.gradients.BrushSpec
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.FillReveal
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.mohamed.dev.ui.imorpher.showcase.ApiSignature
@@ -43,6 +44,7 @@ import com.mohamed.dev.ui.imorpher.showcase.ShowcaseState
 import com.mohamed.dev.ui.imorpher.showcase.SnippetGenerator
 import com.mohamed.dev.ui.imorpher.showcase.StrokeTravelChoice
 import com.mohamed.dev.ui.imorpher.showcase.TintBuilders
+import com.mohamed.dev.ui.imorpher.showcase.label
 import com.mohamed.dev.ui.imorpher.showcase.TintMode
 import com.mohamed.dev.ui.imorpher.showcase.label
 import com.mohamed.dev.ui.imorpher.showcase.resolveIcon
@@ -121,7 +123,7 @@ fun KeyframeTimelineShowcase() {
 @Composable
 fun StaggerShowcase() {
     var replayKey by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var order by remember { mutableStateOf(DrawOrderStrategy.CLOCKWISE) }
+    var order by remember { mutableStateOf<PaintOrder>(PaintOrder.Spatial(SpatialAxis.CLOCKWISE)) }
     val animation = remember(order) {
         VectorAnimationSpec {
             allPaths {
@@ -165,13 +167,13 @@ fun StaggerShowcase() {
             ) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        DrawOrderStrategy.CLOCKWISE,
-                        DrawOrderStrategy.COUNTER_CLOCKWISE,
-                        DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT,
+                        PaintOrder.Spatial(SpatialAxis.CLOCKWISE),
+                        PaintOrder.Spatial(SpatialAxis.COUNTER_CLOCKWISE),
+                        PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT),
                     ).forEach { option ->
                         Button(onClick = { order = option }) {
                             Text(
-                                option.name.lowercase().replaceFirstChar { it.titlecase() },
+                                option.label().replaceFirstChar { it.titlecase() },
                                 maxLines = 1,
                             )
                         }

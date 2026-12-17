@@ -136,8 +136,8 @@ class MorphParameterApplicationTest {
 
     @Test
     fun fadeFillRevealActuallyFadesUnderAReveal() {
-        // Regression: inside a morph pair's fill legs, FillMode.FADE ignored the reveal
-        // progress and popped the fill in at full alpha.
+        // Regression: inside a morph pair's fill legs, a Fade reveal must respect the reveal
+        // progress instead of popping the fill in at full alpha.
         val from = harness.filled("from", harness.squareAt(3f, 3f))
         val to = harness.filled("to", harness.squareAt(13f, 13f))
         val atQuarter = meanAlpha(
@@ -186,7 +186,7 @@ class MorphParameterApplicationTest {
         val staggeredAnimation = VectorAnimationSpec {
             defaultEasing(androidx.compose.animation.core.LinearEasing)
             allPaths { fillAlpha(0.1f, 1f, interval = 0f..1f) }
-            stagger(0.4f, com.imorpher.vectormorph.core.model.DrawOrderStrategy.TOP_LEFT_TO_BOTTOM_RIGHT)
+            stagger(0.4f, com.imorpher.vectormorph.core.model.config.PaintOrder.Spatial(com.imorpher.vectormorph.core.model.config.SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT))
         }
         val staggered = harness.renderMorph(
             from, to, 0.35f,

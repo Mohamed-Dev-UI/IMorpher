@@ -80,10 +80,10 @@ Keep the matrix near the configuration/API reference and update it in the same c
 
 The following current contracts must remain explicit and testable; changes require deliberate API/migration decisions:
 
-- `drawOrder` controls rendered z-order only when `keepRenderOrder = false`; `staggerOrder` controls stagger ranking. `customDrawOrder` is meaningful only for `CUSTOM` ordering.
-- Configuration-level stagger fields and timeline-level stagger have documented resolution rules; a configuration must not appear to cancel a timeline setting if it cannot.
-- `missingPath` behavior is not presented as effective under a fallback that crossfades all pairs; the resolved fallback and warning remain discoverable.
-- `customDrawAnchors` anchors the reveal pen; `StartPointStrategy.CUSTOM` controls geometry correspondence. The legacy `customStartOffsets` overlap has a planned migration/removal home (0.3: `customStartAlignments` owns alignment first, the deprecated map is its per-path legacy fallback and the `PathStart.CUSTOM` anchor fallback; removal rides the 0.4 deprecation window), so both meanings no longer ambiguously co-own one map.
+- `OrderingConfig.paintOrder` (`DeclarationOrder`, `ByName`, `Spatial(axis)`, `Custom(names)`) controls rendered z-order and stagger ranking; z-order and stagger ranking are separate concerns. `PaintOrder.Custom(names)` carries the explicit name list; unknown names are ignored and warned.
+- Stagger (`delay`, `order`) lives only on the timeline via `VectorAnimation { stagger(...) }`; there is no config-level stagger, so a configuration cannot cancel a timeline stagger setting.
+- `missingPath` behavior is not presented as effective under a fallback that crossfades all pairs; the resolved fallback and warning remain discoverable on the plan report.
+- `StrokeReveal.AlongPath(anchor = ...)` anchors the reveal pen; `StartPointStrategy.CUSTOM` (`customStartAlignments`) controls geometry correspondence only and never anchors stroke pens. The two meanings no longer co-own one map.
 - A reveal direction or mode that has no meaning for the selected fill/stroke effect is reported, or is removed/renamed through a compatible deprecation path.
 - Timeline tracks, configuration defaults, endpoint properties, Compose modifiers, tinting, and source-specific effects each need a documented winner/combination rule. A caller must be able to tell whether a value affects geometry, paint, a wrapper layer, or layout.
 - Motion preference may deliberately resolve to a different fallback, but that decision and any planning/cache consequence must be visible and tested.

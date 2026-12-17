@@ -1,4 +1,4 @@
-# Timeline DSL (0.4.0)
+# Timeline DSL (0.5.0)
 
 The timeline is a `VectorAnimation`, built with the top-level factory:
 
@@ -25,11 +25,12 @@ Reuse one `VectorAnimationDefinition` across compositions, remember the built
 `VectorAnimation` at definition time (it is immutable), and pass a Compose
 `AnimationSpec<Float>` (tween/spring/infinite repeatables) to drive overall progress.
 
-Wire format facts: `VectorAnimationCodec.VERSION = 3`, `MIN_SUPPORTED_VERSION = 1`,
-`EASING_SAMPLES = 257`. v3 effects are code-defined and never serialized; v1/v2 decode
-discard legacy reveal records (no effects/customizer); custom `CustomVectorAnimation`
-callbacks and custom `Brush`es are rejected at encode time; trailing bytes are rejected;
-64 MiB cap; warnings are not serialized (decoded animations start with an empty list).
+Wire format facts: `VectorAnimationCodec.VERSION = 4`,
+`MIN_SUPPORTED_VERSION = 4`, `EASING_SAMPLES = 257`. Effects are code-defined and never
+serialized; decoded animations start with reveal-less segments and no customizer. Custom
+`CustomVectorAnimation` callbacks and custom `Brush`es are rejected at encode time;
+trailing bytes are rejected; 64 MiB cap; warnings are not serialized (decoded animations
+start with an empty list). Pre-v4 streams are rejected at decode time.
 
 ---
 
@@ -76,7 +77,7 @@ VectorAnimation {
     gradient(from = linearGradientSpec(...), to = radialGradientSpec(...))
     morphProgress(from = 0f, to = 1f, interval = 0f..1f)
     clipReveal(ClipReveal(ClipAxis.LEFT_TO_RIGHT), from = 0f, to = 1f)
-    stagger(delay = 0.08f, order = DrawOrderStrategy.CLOCKWISE)
+    stagger(delay = 0.08f, order = PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT))
 }
 ```
 
@@ -185,7 +186,7 @@ MorphIcon(
 
 ```kotlin
 VectorAnimation {
-    stagger(delay = 0.08f, order = DrawOrderStrategy.CLOCKWISE)
+    stagger(delay = 0.08f, order = PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT))
     ...
 }
 ```
@@ -193,7 +194,8 @@ VectorAnimation {
 `pairDelay = rank × delay`, optionally squeezed so the last path still starts within the
 timeline (capped at 0.95). Order affects position in the stagger queue; rendering z-order
 stays in declaration order unless `OrderingConfig.paintOrder` reorders it. Stagger has no
-config-level home in 0.4 — it lives only on the timeline.
+config-level home in 0.5 — it lives only on the timeline. The default order is
+`PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT)`.
 
 ---
 
@@ -224,6 +226,6 @@ val restored = VectorAnimationCodec.decode(bytes)
 VectorAnimator(VectorAnimationDefinition(icon, restored), progress)
 ```
 
-v3 effects are code-defined and never serialized; v1/v2 decode discard legacy reveal
-records; custom animation callbacks and custom `Brush` subclasses are rejected at encode
-time with descriptive errors.
+Effects are code-defined and never serialized; custom animation callbacks and custom
+`Brush` subclasses are rejected at encode time with descriptive errors. The decoded
+animation carries no customizer and its segments start with `reveal == null`.

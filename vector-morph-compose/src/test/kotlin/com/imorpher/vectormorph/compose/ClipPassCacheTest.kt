@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Size
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.geometry.ContourData
-import com.imorpher.vectormorph.core.model.DrawDirection
 import com.imorpher.vectormorph.core.plan.MorphPlanner
 import com.imorpher.vectormorph.compose.renderer.ClipPass
 import org.junit.Assert.assertEquals
@@ -72,7 +71,7 @@ class ClipPassCacheTest {
             val contours = clips.contoursFor(pair, fromPath, toPath, morphT)
             drawScope.draw(Density(1f), LayoutDirection.Ltr, canvas, Size(24f, 24f)) {
                 repeat(3) {
-                    clips.withClipReveal(this, contours, 0.5f, DrawDirection.AUTO) {
+                    clips.withClipReveal(this, contours, 0.5f, null) {
                         drawRect(Color.Black)
                     }
                 }
@@ -114,7 +113,7 @@ class ClipPassCacheTest {
             clips.onFrameStart()
             val contours = clips.contoursFor(pair, fromPath, toPath, morphT)
             drawScope.draw(Density(1f), LayoutDirection.Ltr, canvas, Size(24f, 24f)) {
-                clips.withClipReveal(this, contours, 0.5f, DrawDirection.AUTO) {
+                clips.withClipReveal(this, contours, 0.5f, null) {
                     drawRect(Color.Black)
                 }
             }

@@ -26,23 +26,17 @@ import com.imorpher.vectormorph.core.animation.CustomVectorPathState
 import com.imorpher.vectormorph.core.geometry.ContourData
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator.buildBrush
-import com.imorpher.vectormorph.core.model.DrawDirection
 import com.imorpher.vectormorph.core.model.MissingPathBehavior
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.config.PaintOrder
-import com.imorpher.vectormorph.core.model.config.customNames
-import com.imorpher.vectormorph.core.model.config.toDrawOrderStrategy
-import com.imorpher.vectormorph.core.model.effect.ClipReveal
-import com.imorpher.vectormorph.core.model.effect.FillReveal
+import com.imorpher.vectormorph.core.model.effect.FillAxis
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.plan.ContourPairPlan
 import com.imorpher.vectormorph.core.plan.MorphPlan
 import com.imorpher.vectormorph.core.plan.PairKind
 import com.imorpher.vectormorph.core.plan.PathPairPlan
-import com.imorpher.vectormorph.core.reveal.DirectionMath
 import com.imorpher.vectormorph.core.reveal.DrawOrder
-import com.imorpher.vectormorph.core.reveal.DrawResolutionWarning
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -80,34 +74,17 @@ class MorphRenderer {
     /** Reused packed-coordinate buffer for the per-frame control-point lerp. */
     private var coords = FloatArray(512)
 
-    // per-frame draw-resolution diagnostics (cleared at the start of every render)
-    /** Draw-resolution warnings collected while rendering the current frame. */
-    private val drawWarnings = ArrayList<DrawResolutionWarning>()
-
-    /** Reused warning collector passed to every pass; a fresh lambda per pass would allocate. */
-    private val warningSink: (List<DrawResolutionWarning>) -> Unit = { drawWarnings.addAll(it) }
-
+    // per-frame debug anchor collection (cleared at the start of every render)
     /**
-     * Snapshot of the draw-resolution warnings collected during the last render; the list
-     * clears at the start of each render. Read-only seam for the debug overlay (Task 7 of
-     * the start/direction coordination plan) and for test probes — deliberately not a
-     * configuration knob.
-     */
-    internal fun frameDrawWarnings(): List<DrawResolutionWarning> = drawWarnings.toList()
-
-    /**
-     * Resolved draw anchors recorded for the debug overlay (start/direction coordination
-     * plan rule 7): one entry per revealed contour that fed a collector this frame, cleared
-     * at the start of every render. Only filled when the debug overlay actually consumes it
-     * ([collectDrawAnchors]), so a debug-free frame resolves geometry exactly as before.
+     * Resolved draw anchors recorded for the debug overlay: one entry per revealed contour
+     * that fed a collector this frame, cleared at the start of every render. Only filled when
+     * the debug overlay actually consumes it ([collectDrawAnchors]), so a debug-free frame
+     * resolves geometry exactly as before.
      */
     private val drawAnchors = ArrayList<ResolvedDrawAnchor>()
 
     /** Whether [drawAnchors] is being collected for the frame currently rendering. */
     private var collectDrawAnchors = false
-
-    /** Scratch triangle for the debug resolution-warning indicator. */
-    private val warningPath = Path()
 
     // per-contour rebuilt-from-scratch caches keyed by pairIndex*contour slot
 
@@ -196,7 +173,6 @@ class MorphRenderer {
         alignment: Alignment = Alignment.Center,
         contentScale: ContentScale = ContentScale.Fit,
     ) {
-        drawWarnings.clear()
         drawAnchors.clear()
         contourPathFrameT.clear()
         clips.onFrameStart()
@@ -327,7 +303,7 @@ class MorphRenderer {
 
     /**
      * Runs a [CustomVectorAnimation] callback exactly once per failing instance: exceptions are
-     * caught, recorded as a draw warning, and the callback is skipped from then on.
+     * caught, recorded in [CustomizerFailures], and the callback is skipped from then on.
      */
     private fun runCustomizer(
         animation: VectorAnimation?,
@@ -339,7 +315,6 @@ class MorphRenderer {
             customizer.transform(state)
         } catch (exception: Exception) {
             failedCustomizers.add(customizer)
-            drawWarnings.add(DrawResolutionWarning.CUSTOM_ANIMATION_FAILED)
             CustomizerFailures.record(exception)
             null
         }
@@ -356,7 +331,7 @@ class MorphRenderer {
         if (cachedRenderOrderPlan === plan && cachedRenderOrderPaintOrder == order) return cachedRenderOrder
         cachedRenderOrderPlan = plan
         cachedRenderOrderPaintOrder = order
-        cachedRenderOrder = DrawOrder.orderIndices(plan, order.toDrawOrderStrategy(), order.customNames())
+        cachedRenderOrder = DrawOrder.orderIndices(plan, order)
         return cachedRenderOrder
     }
 
@@ -364,8 +339,8 @@ class MorphRenderer {
         /**
          * Custom animation callbacks that threw once, process-wide. A callback is disabled after
          * its first failure so a buggy per-frame callback cannot crash every subsequent frame
-         * (or every new renderer); the failure is surfaced through the frame's draw warnings and
-         * the pair renders exactly as if no customizer were set.
+         * (or every new renderer); the failure is recorded in [CustomizerFailures] and the pair
+         * renders exactly as if no customizer were set.
          */
         val failedCustomizers: MutableSet<CustomVectorAnimation> =
             java.util.Collections.newSetFromMap(java.util.WeakHashMap())
@@ -409,14 +384,12 @@ class MorphRenderer {
 
     /**
      * Development-only geometry overlays (bounds, centroids, points, matching lines,
-     * numbered labels, resolved draw anchors/travel axes, resolution warnings) drawn in
-     * viewport space from [MorphConfiguration.debug].
+     * numbered labels, resolved draw anchors/travel axes) drawn in viewport space from
+     * [MorphConfiguration.debug].
      *
      * Gating: the resolved anchor dot and the travel arrow render only with
      * [com.imorpher.vectormorph.core.model.config.DebugConfig.showStartPoints]/`showDirection`
-     * (and resolved anchors are only collected for those toggles), while the resolution-
-     * warning banner paints whenever this overlay runs ([MorphConfiguration.debug] non-null)
-     * and warnings were recorded — it is not gated behind the anchor/arrow toggles.
+     * (and resolved anchors are only collected for those toggles).
      */
     private fun DrawScope.drawDebugOverlay(
         plan: MorphPlan,
@@ -506,11 +479,10 @@ class MorphRenderer {
             }
         }
 
-        // Resolved-draw annotations (start/direction coordination plan rule 7): the anchor
-        // the reveal actually selected and an arrow along the configured direction's travel
-        // axis. buildRevealedStrokePath feeds [drawAnchors] only while this block can
-        // consume it, so neither toggle changes any other pixel. Style follows the markers
-        // above (yellow = start, magenta = direction).
+        // Resolved-draw annotations: the anchor the reveal actually selected and a short
+        // direction arrow. buildRevealedStrokePath feeds [drawAnchors] only while this block
+        // can consume it, so neither toggle changes any other pixel. Style follows the
+        // markers above (yellow = start, magenta = direction).
         if (options.showStartPoints || options.showDirection) {
             for (anchor in drawAnchors) {
                 val center = Offset(anchor.x, anchor.y)
@@ -518,40 +490,18 @@ class MorphRenderer {
                     drawCircle(color = Color.Yellow, radius = 0.5f, center = center)
                 }
                 if (options.showDirection) {
-                    val axis = DirectionMath.axisFor(anchor.direction)
                     drawLine(
                         color = Color.Magenta,
                         start = center,
                         end = Offset(
-                            anchor.x + (axis[2] - axis[0]) * anchor.arrowLength,
-                            anchor.y + (axis[3] - axis[1]) * anchor.arrowLength,
+                            anchor.x + anchor.axisDx * anchor.arrowLength,
+                            anchor.y + anchor.axisDy * anchor.arrowLength,
                         ),
                         strokeWidth = 0.3f,
                     )
                 }
             }
         }
-        // The warning banner follows the OVERLAY running at all, not any single toggle:
-        // recorded resolution warnings must stay visible with any debug option on.
-        if (drawWarnings.isNotEmpty()) {
-            drawResolutionWarningBanner()
-        }
-    }
-
-    /**
-     * Fixed top-left viewport-corner indicator for a frame with draw-resolution warnings:
-     * a red triangle plus the warning count (7-segment digits, same style as
-     * [drawDebugNumber]). Counted over all revealed contours, so it repeats no detail —
-     * the callers keep the per-warning breakdown.
-     */
-    private fun DrawScope.drawResolutionWarningBanner() {
-        warningPath.rewind()
-        warningPath.moveTo(0.4f, 1.8f)
-        warningPath.lineTo(1.15f, 0.5f)
-        warningPath.lineTo(1.9f, 1.8f)
-        warningPath.close()
-        drawPath(warningPath, Color.Red)
-        drawDebugNumber(drawWarnings.size, 2.6f, 0.5f, Color.Red)
     }
 
     /** Draws compact 7-segment digits so debug overlays stay backend-independent. */
@@ -920,6 +870,7 @@ class MorphRenderer {
         val drawCfg = EffectApplier.stroke(resolved, props.strokeReveal)
         val fillCfg = EffectApplier.fill(resolved, props.fillReveal) ?: config.ordering.defaultFill
         val clipCfg = EffectApplier.clip(resolved, props.clipReveal)
+        val clipAxis = clipCfg?.direction
         val transform = PairTransform.from(props, side, side, 0f)
         withPairTransform(transform) {
             val contents: DrawScope.() -> Unit = {
@@ -935,7 +886,6 @@ class MorphRenderer {
                     fillProgress = fillP,
                     fillReveal = fillCfg,
                     timing = config.ordering.timing,
-                    warnings = warningSink,
                 )
                 strokes.drawCustomContours(
                     drawScope = this,
@@ -948,15 +898,11 @@ class MorphRenderer {
                     strokeReveal = drawCfg,
                     drawProgress = drawP,
                     timing = config.ordering.timing,
-                    anchorCollector = if (collectDrawAnchors)
-                        debugAnchorSink(transform, drawCfg?.toDrawDirection() ?: DrawDirection.AUTO) else null,
-                    warnings = warningSink,
+                    anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform) else null,
                 )
             }
             val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
-            val clipDirection = clipCfg?.direction?.toDrawDirection()
-                ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
-            clips.withClipReveal(this, side.clipContours, clipProgress, clipDirection, contents)
+            clips.withClipReveal(this, side.clipContours, clipProgress, clipAxis, contents)
         }
     }
 
@@ -1029,8 +975,7 @@ class MorphRenderer {
         val drawCfg = EffectApplier.stroke(resolved, props.strokeReveal)
         val clipCfg = EffectApplier.clip(resolved, props.clipReveal)
         val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
-        val clipDirection = clipCfg?.direction?.toDrawDirection()
-            ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
+        val clipAxis = clipCfg?.direction
         val clipContours = clips.contoursFor(pair, f, t, morphT)
         val fillCfg = EffectApplier.fill(resolved, props.fillReveal) ?: config.ordering.defaultFill
 
@@ -1059,20 +1004,14 @@ class MorphRenderer {
                 fillProgress = fillProgress,
                 clipContours = clipContours,
                 clipProgress = clipProgress,
-                clipDirection = clipDirection,
+                clipAxis = clipAxis,
                 bMinX = bMinX, bMinY = bMinY, bMaxX = bMaxX, bMaxY = bMaxY,
                 fromExtras = fromExtras.getOrNull(pair.index).orEmpty(),
                 toExtras = toExtras.getOrNull(pair.index).orEmpty(),
                 timing = config.ordering.timing,
-                warnings = warningSink,
             )
 
             // ---- stroke pass (with reveal / pen effect)
-            val strokeWidthScale = if (pair.strokeFillMorph && f.fill != null && t.fill != null && f.stroke != null && t.stroke != null) {
-                (1f - morphT).coerceAtLeast(0f)
-            } else {
-                null
-            }
             strokes.drawMorph(
                 drawScope = this,
                 pair = pair,
@@ -1082,17 +1021,14 @@ class MorphRenderer {
                 result = strokeResult,
                 alpha = strokeAlpha,
                 strokeWidth = strokeWidth,
-                strokeWidthScale = strokeWidthScale,
                 props = props,
                 strokeReveal = drawCfg,
                 clipContours = clipContours,
                 clipProgress = clipProgress,
-                clipDirection = clipDirection,
-                bMinX = bMinX, bMinY = bMinY, bMaxX = bMaxX, bMaxY = bMaxY,
+                clipAxis = clipAxis,
                 drawProgress = drawProgress,
                 timing = config.ordering.timing,
-                anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform, drawCfg.toDrawDirection()) else null,
-                warnings = warningSink,
+                anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform) else null,
             )
         }
     }
@@ -1100,18 +1036,23 @@ class MorphRenderer {
     // ------------------------------------------------------------------ painting helpers
 
     /**
-     * Builds the per-reveal-site debug collector (start/direction coordination plan rule 7):
-     * maps the reveal-space anchor through the site's [tr] pair transform — the same
-     * translate→rotate→scale ops [withPairTransform] applies to the canvas — and stores it
-     * with [arrowDirection]'s configured travel axis for the overlay to draw. Constructed
-     * only while [collectDrawAnchors], never otherwise.
+     * Builds the per-reveal-site debug collector: maps the reveal-space anchor through the
+     * site's [tr] pair transform — the same translate→rotate→scale ops [withPairTransform]
+     * applies to the canvas — and stores it for the overlay to draw. Constructed only while
+     * [collectDrawAnchors], never otherwise.
      */
     private fun debugAnchorSink(
         tr: PairTransform,
-        arrowDirection: DrawDirection,
     ): (anchorX: Float, anchorY: Float, travelLength: Float) -> Unit = { x, y, travelLength ->
         val mapped = tr.map(x, y)
-        drawAnchors += ResolvedDrawAnchor(mapped.x, mapped.y, arrowDirection, travelLength)
+        val axis = FillAxis.TOP_LEFT_TO_BOTTOM_RIGHT.axisVector()
+        drawAnchors += ResolvedDrawAnchor(
+            x = mapped.x,
+            y = mapped.y,
+            axisDx = axis[2] - axis[0],
+            axisDy = axis[3] - axis[1],
+            arrowLength = travelLength,
+        )
     }
 
     /**
@@ -1147,12 +1088,11 @@ class MorphRenderer {
         val clipCfg = EffectApplier.clip(resolved, props.clipReveal)
         withPairTransform(transform) {
             val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
-            val clipDirection = clipCfg?.direction?.toDrawDirection()
-                ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
+            val clipAxis = clipCfg?.direction
             if (side.clipContours.isEmpty()) {
                 drawStaticContents(side, fillResult, strokeResult, alpha, fillAlphaOverride, strokeAlphaOverride, strokeWidthOverride)
             } else {
-                clips.withClipReveal(this, side.clipContours, clipProgress, clipDirection) {
+                clips.withClipReveal(this, side.clipContours, clipProgress, clipAxis) {
                     drawStaticContents(side, fillResult, strokeResult, alpha, fillAlphaOverride, strokeAlphaOverride, strokeWidthOverride)
                 }
             }
@@ -1261,8 +1201,7 @@ class MorphRenderer {
         val fillAlphaOverride = props.props[PropKey.FILL_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
         val strokeAlphaOverride = props.props[PropKey.STROKE_ALPHA.ordinal].takeUnless { it.isNaN() } ?: 1f
         val clipProgress = props.props[PropKey.CLIP_PROGRESS.ordinal].takeUnless { it.isNaN() } ?: 1f
-        val clipDirection = clipCfg?.direction?.toDrawDirection()
-            ?: DrawDirection.TOP_LEFT_TO_BOTTOM_RIGHT
+        val clipAxis = clipCfg?.direction
         val transform = PairTransform.from(props, side, side, 0f)
         withPairTransform(transform) {
             // ---- fill pass
@@ -1274,10 +1213,9 @@ class MorphRenderer {
                 fillProgress = fillProgress,
                 fillReveal = fillConfig,
                 clipProgress = clipProgress,
-                clipDirection = clipDirection,
+                clipAxis = clipAxis,
                 props = props,
                 timing = config.ordering.timing,
-                warnings = warningSink,
             )
             // ---- stroke pass (with reveal / pen effect)
             strokes.drawMissingSide(
@@ -1288,11 +1226,9 @@ class MorphRenderer {
                 drawProgress = drawProgress,
                 strokeReveal = drawConfig,
                 clipProgress = clipProgress,
-                clipDirection = clipDirection,
+                clipAxis = clipAxis,
                 timing = config.ordering.timing,
-                anchorCollector = if (collectDrawAnchors)
-                    debugAnchorSink(transform, drawConfig?.toDrawDirection() ?: DrawDirection.AUTO) else null,
-                warnings = warningSink,
+                anchorCollector = if (collectDrawAnchors) debugAnchorSink(transform) else null,
             )
         }
     }
@@ -1488,16 +1424,16 @@ class MorphRenderer {
     }
 
     /**
-     * One resolved draw anchor recorded for the debug overlay (start/direction coordination
-     * plan rule 7): the pair-transform-mapped vector-space position where the pen began,
-     * the configured [direction] (its `DirectionMath.axisFor` travel vector orients the
-     * overlay arrow), and the arrow's [arrowLength] (≈10% of the recorded contour's bounds
-     * diagonal, computed at the reveal site).
+     * One resolved draw anchor recorded for the debug overlay: the pair-transform-mapped
+     * vector-space position where the pen began, the travel axis the overlay arrow follows,
+     * and the arrow's [arrowLength] (≈10% of the recorded contour's bounds diagonal, computed
+     * at the reveal site).
      */
     private class ResolvedDrawAnchor(
         val x: Float,
         val y: Float,
-        val direction: DrawDirection,
+        val axisDx: Float,
+        val axisDy: Float,
         val arrowLength: Float,
     )
 }

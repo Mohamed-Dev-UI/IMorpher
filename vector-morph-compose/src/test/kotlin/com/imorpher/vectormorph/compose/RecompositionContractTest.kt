@@ -102,10 +102,10 @@ class RecompositionContractTest {
     // ------------------------------------------------------------------ evaluator rebuild
 
     /**
-     * Evaluator rebuild contract: `timing` (and `customDrawOrder`, its sibling in the
-     * remember key) are consumed by `TimelineEvaluator` at construction, so a recomposition
-     * that changes only those fields (same PlanningKey — same plan instance) must rebuild the
-     * evaluator, not reuse the stale one. Signal calibration (UNIFORM vs BY_PATH at p=0.5,
+     * Evaluator rebuild contract: `timing` and `staggerOrder` are consumed by
+     * `TimelineEvaluator` at construction, so a recomposition that changes only those fields
+     * (same PlanningKey — same plan instance) must rebuild the evaluator, not reuse the stale
+     * one. Signal calibration (UNIFORM vs BY_PATH at p=0.5,
      * `fillAlpha(0f,1f)`): BY_PATH clips rank 0 to 1f (fully lit) and rank 1 to 0f (fully
      * dark) while UNIFORM holds both at 0.5 — measured deltas run ~0.04 mean-abs pixel
      * difference, far above the 0.01 floor, and identical draws measure exactly 0.

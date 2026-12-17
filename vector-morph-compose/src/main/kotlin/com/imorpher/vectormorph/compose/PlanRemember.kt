@@ -18,7 +18,6 @@ import com.imorpher.vectormorph.core.animation.TimelineEvaluator
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.MorphConfiguration
 import com.imorpher.vectormorph.core.model.PreparedVector
-import com.imorpher.vectormorph.core.model.config.customNames
 import com.imorpher.vectormorph.core.model.planningKey
 import com.imorpher.vectormorph.core.plan.MorphPlan
 import com.imorpher.vectormorph.core.plan.MorphPlanCache
@@ -32,7 +31,7 @@ import java.util.WeakHashMap
  * The timeline is derived from [configuration] — the same configuration the plan was built
  * from — so the evaluator can never disagree with the plan's resolved effects.
  *
- * The evaluator is remembered per (plan, timeline, color space, paint order, stagger) pair and
+ * The evaluator is remembered per (plan, timeline, color space, timing) combination and
  * the frame buffers per plan, so repeated frames reuse every allocation.
  */
 @Composable
@@ -49,12 +48,10 @@ internal fun VectorPlanCanvas(
     alignment: Alignment,
     contentScale: ContentScale = ContentScale.Fit,
 ) {
-    // The timeline owns its stagger schedule; the configuration only supplies paint order
-    // names for explicit custom ranking. No config-level stagger shadows the timeline's.
+    // The timeline owns its stagger schedule; paint order never affects evaluation.
     val animation = configuration.animation?.timeline
     val evaluator = remember(
-        plan, animation, configuration.paint.colorSpace,
-        configuration.ordering.paintOrder, configuration.ordering.timing,
+        plan, animation, configuration.paint.colorSpace, configuration.ordering.timing,
     ) {
         animation?.let {
             TimelineEvaluator(
@@ -63,7 +60,6 @@ internal fun VectorPlanCanvas(
                 colorSpace = configuration.paint.colorSpace,
                 staggerDelay = it.staggerDelay,
                 staggerOrder = it.staggerOrder,
-                customDrawOrder = configuration.ordering.paintOrder.customNames(),
                 timingMode = configuration.ordering.timing,
             )
         }

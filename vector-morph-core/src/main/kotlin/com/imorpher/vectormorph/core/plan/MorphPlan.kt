@@ -56,14 +56,6 @@ class ContourPairPlan(
     val startAlignmentOffset: Float,
 )
 
-/** The stroke→fill choreography the planner resolves for one pair. */
-data class StrokeFillDecision(
-    /** Draw-first: the pen completes the outline before the fill sweeps in behind it. */
-    val draw: Boolean,
-    /** Stroke-shrink: the stroke scales down while the fill grows with the morph. */
-    val morph: Boolean,
-)
-
 /**
  * One source-path ↔ target-path correspondence.
  *
@@ -74,8 +66,6 @@ data class StrokeFillDecision(
  * @param contourPairs Aligned contour pairs; present only for [PairKind.MORPH].
  * @param fromOnlyContours Source contours with no partner — drawn from the source leg.
  * @param toOnlyContours Target contours with no partner — drawn from the target leg.
- * @param strokeFillDraw Whether the stroke→fill transition uses draw-first choreography
- *   (composed StrokeReveal + FillReveal on one scope; the 0.3 strokeFill knob is removed).
  * @param score 0..1 geometric compatibility of the pair (1 = identical structure).
  * @param warnings Human-readable diagnostics attached to this pair.
  */
@@ -90,14 +80,6 @@ class PathPairPlan(
     val fromOnlyContours: List<ContourData>,
     /** Contours rendered only from the target side (kind FADE_IN or partial morph). */
     val toOnlyContours: List<ContourData>,
-    /** Whether the stroke→fill transition uses a draw-first choreography. */
-    val strokeFillDraw: Boolean = false,
-    /**
-     * Whether the stroke→fill transition shrinks the stroke as the fill grows with the morph
-     * (draw-first choreography from composed StrokeReveal + FillReveal effects). The renderer
-     * applies the shrink only when the pair carries both fill and stroke paint.
-     */
-    val strokeFillMorph: Boolean = false,
     /** 0..1 geometric compatibility score for this pair (MORPH pairs). */
     val score: Float = 1f,
     /** Human-readable warnings attached to this pair. */

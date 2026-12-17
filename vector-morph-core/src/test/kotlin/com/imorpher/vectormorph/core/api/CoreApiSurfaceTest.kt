@@ -32,15 +32,15 @@ import com.imorpher.vectormorph.core.interpolation.ColorInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.matching.PathMatcher
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
-import com.imorpher.vectormorph.core.model.DrawOrderStrategy
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.MorphDebugOptions
 import com.imorpher.vectormorph.core.model.PathMapping
 import com.imorpher.vectormorph.core.model.PreparedPath
 import com.imorpher.vectormorph.core.model.PreparedVector
 import com.imorpher.vectormorph.core.model.Transform2D
 import com.imorpher.vectormorph.core.model.TransformOrigin
 import com.imorpher.vectormorph.core.model.ViewportNormalization
+import com.imorpher.vectormorph.core.model.config.PaintOrder
+import com.imorpher.vectormorph.core.model.config.SpatialAxis
 import com.imorpher.vectormorph.core.model.effect.ClipAxis
 import com.imorpher.vectormorph.core.model.effect.ClipReveal
 import com.imorpher.vectormorph.core.model.effect.FillAxis
@@ -322,7 +322,7 @@ class CoreApiSurfaceTest {
             pathIndex(1) { draw(StrokeReveal.OutsideIn) }
             group("layer") { rotation(from = 0f, to = 90f, pivot = TransformOrigin.Center) }
             allPaths { scale(from = 1f, to = 1.1f) }
-            stagger(0.05f, DrawOrderStrategy.AUTO)
+            stagger(0.05f, PaintOrder.Spatial(SpatialAxis.TOP_LEFT_TO_BOTTOM_RIGHT))
         }
 
         assertEquals(0.05f, animation.staggerDelay, 0f)

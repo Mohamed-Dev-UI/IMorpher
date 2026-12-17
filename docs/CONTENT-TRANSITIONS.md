@@ -1,6 +1,6 @@
 # Content Transitions
 
-Applies to **0.3.0**.
+Applies to **0.5.0**.
 
 `MorphVector` and `MorphIcon` interpolate vector geometry. Most content cannot do that:
 an `ImageBitmap` has no paths, a `Painter` may paint anything, and a composable slot has no

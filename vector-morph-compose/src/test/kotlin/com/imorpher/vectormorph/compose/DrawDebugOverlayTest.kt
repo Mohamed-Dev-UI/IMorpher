@@ -6,21 +6,21 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import com.imorpher.vectormorph.compose.renderer.MorphRenderer
 import com.imorpher.vectormorph.core.animation.EvaluatedFrame
 import com.imorpher.vectormorph.core.animation.TimelineEvaluator
 import com.imorpher.vectormorph.core.animation.VectorAnimation as VectorAnimationSpec
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
 import com.imorpher.vectormorph.core.model.MorphConfiguration
-import com.imorpher.vectormorph.core.model.config.customNames
-import com.imorpher.vectormorph.core.model.MorphDebugOptions
+import com.imorpher.vectormorph.core.model.config.AnimationConfig
+import com.imorpher.vectormorph.core.model.config.DebugConfig
 import com.imorpher.vectormorph.core.model.effect.StrokeReveal
 import com.imorpher.vectormorph.core.plan.MorphPlanner
-import com.imorpher.vectormorph.core.reveal.DrawResolutionWarning
-import org.junit.Assert.assertEquals
+import com.imorpher.vectormorph.compose.renderer.MorphRenderer
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,50 +31,20 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Task 7 probes (start/direction coordination plan rule 7): the debug overlay must
- * visualize the **resolved** draw anchor — the exact point the reveal's
- * `DirectionMath.resolve` → `resolveStartFraction` selection produced — plus a short
- * arrow along the configured direction's travel axis, and a frame whose draw resolution
- * produced warnings must show an indicator. Frames rendered with `debug = null` must stay
- * byte-identical to the pre-overlay pixels, even when warnings were collected but no
- * debug toggle is on.
+ * Debug-overlay probes: the overlay must visualize the resolved draw anchor — the exact point
+ * the typed reveal anchor selection produced — plus a short direction arrow, and a frame
+ * rendered with `debug = null` must stay byte-identical across renders.
  *
- * Shared fixture: the harness's open horizontal line (`RenderProbeHarness.line()`, already
- * anchoring the suites of `MorphParameterApplicationTest`), morphing 1 viewport unit down —
- * from (3,12)→(21,12) to (3,13)→(21,13), stroked probe-blue with the harness's 2-unit width.
+ * Shared fixture: the harness's open horizontal line (`RenderProbeHarness.line()`), morphing 1
+ * viewport unit down — from (3,12)→(21,12) to (3,13)→(21,13), stroked probe-blue with the
+ * harness's 2-unit width.
  *
  * Probe calibration (the pipeline maps the 24-unit viewport onto the 96px frame at exactly
- * 4 px/unit — `scale = framePx / 24f` exactly as in `MorphLineRenderingTest`):
- *  1. At progress 0.25 the interpolated line sits at y = 12.25 and a FORWARD reveal paints
- *     arc [0, 0.25] ⇒ screen pixels x ∈ [12, 30], y ∈ [45, 53] (plus caps). A reveal
- *     anchored **at arc 1** paints only that wrap-leg window, so the arc-1 anchor point
- *     itself stays UNPAINTED by the stroke and any overlay draw there lands on
- *     transparency — that is what makes the anchor rect falsifiable at all (an anchor on
- *     the painted arc would only repaint opaque stroke pixels).
- *  2. `DrawDirection.RIGHT_TO_LEFT` with `PathStart.AUTO` resolves its anchor (plan rule 2)
- *     to the arc-1 endpoint (21, 12.25) ⇒ screen (84, 49). The delta with the debug render
- *     is probed inside (78..90, 42..56) and must contain probe-YELLOW pixels — the resolved
- *     anchor dot's `Color.Yellow`. The only other yellow in these frames comes from the
- *     pre-existing authored-start markers at arc 0 (screen (12, 48)/(12, 52), 72px away);
- *     the blue stroke (0xFF12A4D9), the old magenta axis line and the new magenta arrow
- *     all fail the yellow filter (blue channel ≥ 0xC0 or green ≤ 0x40).
- *  3. The warning indicator draws in the fixed top-left viewport corner — a red triangle
- *     plus warning-count digits, occupying roughly screen (1..12) × (2..8). The probed
- *     corner rect (0..24, 0..14) is empty in every fixture scene (the stroke band lives at
- *     y ≥ 45 and every marker sits next to it), so probe-RED pixels (r ≥ 0xC0, g,b ≤ 0x40)
- *     in that rect can only come from the indicator.
- *
- * The conflict probe compares a warned scene (explicit `TOP_RIGHT` start vs the
- * `LEFT_TO_RIGHT` axis, an open contour — recorded as `START_OVERRIDES_DIRECTION`) against
- * a no-warn scene with the SAME toggles (`LEFT` start matches that axis). Both scenes paint
- * mirrored anchors/arrows, so frame-wide totals are not the signal; the calibrated extra
- * pixels live inside the corner rect only.
- *
- * Banner gating follows the overlay, not a toggle: the warning indicator paints whenever
- * the overlay runs at all (`debug != null`) — so a scene with only a non-anchor/arrow
- * option on (e.g. `showPathNumbers`) still shows it, while the resolved anchor dots and
- * markers stay off without their gating toggles (frame-wide probe-yellow stays at zero;
- * a shortcut toggle-less scene isn't even collecting resolved anchors).
+ * 4 px/unit):
+ *  1. At progress 0.25 the interpolated line sits at y = 12.25 and a FORWARD reveal anchored at
+ *     the right edge paints up to the right endpoint (21, 12.25) ⇒ screen (84, 49). The anchor
+ *     dot is painted there in `Color.Yellow`, and the overlay adds pixels over the plain frame.
+ *  2. The marker-arc-fraction rings re-render when the fraction changes and draw nothing at 0.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -90,22 +60,18 @@ class DrawDebugOverlayTest {
 
     // ------------------------------------------------------------------ fixtures
 
-    /** Open line authored left→right, morphing 1 viewport unit down (see class doc). */
+    /** Open line authored left→right, morphing 1 viewport unit down. */
     private val lineFrom by lazy { harness.stroked("from", harness.line()) }
     private val lineTo by lazy {
         harness.stroked("to", listOf(PathNode.MoveTo(3f, 13f), PathNode.LineTo(21f, 13f)))
     }
 
     /** Both resolved-draw toggles on (the overlay additions must follow exactly these). */
-    private val allToggles = MorphDebugOptions(showStartPoints = true, showDirection = true)
+    private val allToggles = DebugConfig(showStartPoints = true, showDirection = true)
 
-    /** Screen rect around the resolved anchor (84, 49) — yellow-delta probe (class doc 2). */
+    /** Screen rect around the resolved anchor (84, 49) — yellow-delta probe. */
     private val anchorRectX = 78..90
     private val anchorRectY = 42..56
-
-    /** Corner rect the warning banner claims — red probe, empty otherwise (class doc 3). */
-    private val cornerRectX = 0..24
-    private val cornerRectY = 0..14
 
     /** The reveal animation the probes reuse over 0..1. */
     private fun reveal(
@@ -121,18 +87,10 @@ class DrawDebugOverlayTest {
         }
     }
 
-    /** A reveal whose resolution records a warning (OutsideIn ignores the anchor). */
-    private fun warnedReveal(): VectorAnimationSpec = VectorAnimationSpec {
-        defaultEasing(LinearEasing)
-        allPaths {
-            draw(StrokeReveal.OutsideIn, interval = 0f..1f)
-        }
-    }
-
     /** One composed [MorphVector] frame of the line fixture with optional debug options. */
     private fun renderLineFrame(
         animation: VectorAnimationSpec,
-        debug: MorphDebugOptions?,
+        debug: DebugConfig?,
     ): Bitmap = harness.renderMorph(
         lineFrom, lineTo, progress = 0.25f,
         configuration = MorphConfiguration(debug = debug),
@@ -143,9 +101,7 @@ class DrawDebugOverlayTest {
 
     /**
      * Toggles on ⇒ strictly more painted pixels, and the delta intersects the calibrated
-     * neighborhood of the resolved anchor with the dot's yellow (class doc 2). The scene
-     * warns (RIGHT_TO_LEFT anchors RIGHT via AUTO ⇒ no warnings), so no indicator pixels
-     * can leak into the anchor rect either.
+     * neighborhood of the resolved anchor with the dot's yellow.
      */
     @Test
     fun resolvedAnchorDotPaintsAtTheResolvedAnchorWhenEnabled() {
@@ -166,12 +122,11 @@ class DrawDebugOverlayTest {
     }
 
     /**
-     * `debug = null` is byte-identical across renders of the same scene — both for the
-     * plain scene and for a scene whose resolution produces warnings (conflicting combo):
-     * collected warnings are data, never pixels, while no debug options are on.
+     * `debug = null` is byte-identical across renders of the same scene; only collectible
+     * geometry with no debug options enabled must never affect pixels.
      */
     @Test
-    fun disabledOverlayStaysByteIdenticalEvenWithWarnings() {
+    fun disabledOverlayStaysByteIdentical() {
         val animation = reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT))
         val plain = renderLineFrame(animation, debug = null)
         assertTrue("calibration guard: the plain scene must paint", plain.litPixelsKey().count > 0)
@@ -180,27 +135,25 @@ class DrawDebugOverlayTest {
             plain.sameAs(renderLineFrame(animation, debug = null)),
         )
 
-        val warned = renderLineFrame(warnedReveal(), debug = null)
-        assertTrue("calibration guard: the warned scene must paint", warned.litPixelsKey().count > 0)
+        val outsideIn = renderLineFrame(outsideInReveal(), debug = null)
+        assertTrue("calibration guard: the OutsideIn scene must paint", outsideIn.litPixelsKey().count > 0)
         assertTrue(
-            "warnings alone must stay invisible with debug disabled",
-            warned.sameAs(renderLineFrame(warnedReveal(), debug = null)),
+            "debug=null must stay byte-identical for OutsideIn",
+            outsideIn.sameAs(renderLineFrame(outsideInReveal(), debug = null)),
         )
     }
 
     /**
      * `markerArcFraction` renders the documented "current point" markers: with a fraction
-     * in (0,1) a small magenta ring sits at that arc position of every contour and MOVES
-     * when the fraction changes; fraction 0 (and the default options set) draws nothing
-     * extra. Today the field is a silent no-op — the two fraction frames measure exactly
-     * 0 changed pixels.
+     * in (0,1) a small magenta ring sits at that arc position and MOVES when the fraction
+     * changes; fraction 0 (and the default options set) draws nothing extra.
      */
     @Test
     fun markerArcFractionDrawsMarkersThatMove() {
         val animation = reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT))
-        val at25 = renderLineFrame(animation, MorphDebugOptions(markerArcFraction = 0.25f))
-        val at75 = renderLineFrame(animation, MorphDebugOptions(markerArcFraction = 0.75f))
-        val off = renderLineFrame(animation, MorphDebugOptions())
+        val at25 = renderLineFrame(animation, DebugConfig(markerArcFraction = 0.25f))
+        val at75 = renderLineFrame(animation, DebugConfig(markerArcFraction = 0.75f))
+        val off = renderLineFrame(animation, DebugConfig())
         val moved = changedCount(at25, at75)
         val drawn = changedCount(at25, off)
         assertTrue(
@@ -213,118 +166,21 @@ class DrawDebugOverlayTest {
         )
     }
 
-    /**
-     * Conflicting combo (explicit `TOP_RIGHT` start on an open contour drawn
-     * `LEFT_TO_RIGHT`) with both toggles on ⇒ the warning indicator paints in the corner
-     * rect; the no-conflict control scene (`LEFT` start agrees with the axis, same toggles,
-     * same anchor window) keeps that rect clean. The direct-render route additionally pins
-     * that the painted banner matches the warnings the [MorphRenderer.frameDrawWarnings]
-     * seam reports for the very same frame.
-     */
+    /** A debug option that does not enable anchor collection never paints anchor dots. */
     @Test
-    fun conflictComboPaintsWarningIndicatorAtTheCorner() {
-        val conflict = renderLineFrame(
-            warnedReveal(),
-            debug = allToggles,
-        )
-        val control = renderLineFrame(
-            reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT)),
-            debug = allToggles,
-        )
-        assertTrue("calibration guard: the conflict scene must paint", conflict.litPixelsKey().count > 0)
-        assertTrue(
-            "the no-conflict control must leave the corner empty",
-            countProbeRed(control, cornerRectX, cornerRectY) == 0,
-        )
-        val bannerPixels = countProbeRed(conflict, cornerRectX, cornerRectY)
-        assertTrue("the conflict scene must paint the warning indicator (count=$bannerPixels)", bannerPixels >= 3)
-
-        // Triangulation: the same scene through the direct renderer route reports the
-        // warning through the seam AND paints the banner.
-        val direct = renderDirect(
-            animation = warnedReveal(),
-            debug = allToggles,
-        )
-        assertTrue(
-            "OutsideIn must deliver ANCHOR_IGNORED_BY_MODE",
-            DrawResolutionWarning.ANCHOR_IGNORED_BY_MODE in direct.warnings,
-        )
-        assertTrue(
-            "the direct render must paint the banner for its warnings (count=" +
-                countProbeRed(direct.bitmap, cornerRectX, cornerRectY) + ")",
-            countProbeRed(direct.bitmap, cornerRectX, cornerRectY) >= 3,
+    fun anchorButtonsRemainOffWithoutTheirToggles() {
+        val animation = reveal(StrokeReveal.StrokeAnchor.Edge(StrokeReveal.Edge.RIGHT))
+        val numbersOnly = renderLineFrame(animation, DebugConfig(showPathNumbers = true))
+        assertFalse(
+            "anchor dots must stay off without showStartPoints/showDirection",
+            countProbeYellow(numbersOnly, 0 until numbersOnly.width, 0 until numbersOnly.height) > 0,
         )
     }
 
-    /**
-     * The banner follows the OVERLAY being on, not any single toggle: the conflict scene
-     * with ONLY a non-start/direction option on (`showPathNumbers`) still paints the
-     * indicator in the corner rect, while the resolved anchor dot and the markers stay
-     * off without their gating toggles — frame-wide, nothing paints probe-yellow (their
-     * resolved anchors are not even collected then).
-     */
-    @Test
-    fun warningBannerPaintsWithAnyDebugOption() {
-        val conflict = renderLineFrame(
-            warnedReveal(),
-            debug = MorphDebugOptions(showPathNumbers = true),
-        )
-        assertTrue("calibration guard: the conflict scene must paint", conflict.litPixelsKey().count > 0)
-        val bannerPixels = countProbeRed(conflict, cornerRectX, cornerRectY)
-        assertTrue("the banner must paint with only showPathNumbers on (count=$bannerPixels)", bannerPixels >= 3)
-        assertEquals(
-            "anchor dots and markers must stay off without their gating toggles",
-            0,
-            countProbeYellow(conflict, 0 until conflict.width, 0 until conflict.height),
-        )
-    }
-
-    // ------------------------------------------------------------------ direct-render route
-
-    /** One locally-owned-[MorphRenderer] frame plus its frame warnings. */
-    private data class DirectFrame(
-        val bitmap: Bitmap,
-        val warnings: List<DrawResolutionWarning>,
-    )
-
-    /**
-     * Renders as the composition does (plan → [TimelineEvaluator] → [MorphRenderer], see
-     * `StrokeResolutionApplicationTest.renderViaMorphRenderer`) so [MorphRenderer.frameDrawWarnings]
-     * is readable alongside the pixels; [debug] rides in the configuration.
-     */
-    private fun renderDirect(
-        animation: VectorAnimationSpec,
-        debug: MorphDebugOptions?,
-    ): DirectFrame {
-        val config = MorphConfiguration(
-            animation = com.imorpher.vectormorph.core.model.config.AnimationConfig(animation),
-            debug = debug,
-        )
-        val plan = MorphPlanner.plan(
-            VectorCompiler.compile(lineFrom),
-            VectorCompiler.compile(lineTo),
-            config.copy(animation = null),
-        )
-        val frame = EvaluatedFrame(plan)
-        TimelineEvaluator(
-            animation = animation,
-            plan = plan,
-            colorSpace = config.paint.colorSpace,
-            staggerDelay = animation.staggerDelay,
-            staggerOrder = animation.staggerOrder,
-            customDrawOrder = config.ordering.paintOrder.customNames(),
-            timingMode = config.ordering.timing,
-        ).evaluate(0.25f, frame)
-        val bitmap = Bitmap.createBitmap(harness.framePx, harness.framePx, Bitmap.Config.ARGB_8888)
-        val androidCanvas = android.graphics.Canvas(bitmap)
-        val renderer = MorphRenderer()
-        CanvasDrawScope().draw(
-            Density(1f), LayoutDirection.Ltr, Canvas(androidCanvas),
-            Size(harness.framePx.toFloat(), harness.framePx.toFloat()),
-        ) {
-            renderer.render(this, plan, frame, 0.25f, config)
-        }
-        return DirectFrame(bitmap, renderer.frameDrawWarnings())
+    /** OutsideIn carries no anchor; its reveal should still paint through the default pen path. */
+    private fun outsideInReveal(): VectorAnimationSpec = VectorAnimationSpec {
+        defaultEasing(LinearEasing)
+        allPaths { draw(StrokeReveal.OutsideIn, interval = 0f..1f) }
     }
 
     // ------------------------------------------------------------------ pixel probes
@@ -364,25 +220,10 @@ class DrawDebugOverlayTest {
             (argb and 0xFF) <= 0x40
     }
 
-    /** Opaque-enough red (banner triangle + digits color). */
-    private fun isProbeRed(argb: Int): Boolean {
-        if (argb ushr 24 < 0x40) return false
-        return (argb ushr 16 and 0xFF) >= 0xC0 &&
-            (argb ushr 8 and 0xFF) <= 0x40 &&
-            (argb and 0xFF) <= 0x40
-    }
-
     /** Probe-yellow pixels inside the rect of [bitmap] (anchor dot / markers core color). */
     private fun countProbeYellow(bitmap: Bitmap, xs: IntRange, ys: IntRange): Int {
         var count = 0
         for (y in ys) for (x in xs) if (isProbeYellow(bitmap.getPixel(x, y))) count++
-        return count
-    }
-
-    /** Probe-red pixels inside the rect of [bitmap]. */
-    private fun countProbeRed(bitmap: Bitmap, xs: IntRange, ys: IntRange): Int {
-        var count = 0
-        for (y in ys) for (x in xs) if (isProbeRed(bitmap.getPixel(x, y))) count++
         return count
     }
 }
