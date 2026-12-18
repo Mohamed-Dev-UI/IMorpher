@@ -47,7 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guides in `docs/` and walkthroughs in `tutorial/`.
 
 ### Fixed
-- None in this release (surface cleanup only).
+- Default Compose gradient brushes (`Brush.linearGradient(colors)`, radial, and sweep) on
+  `MorphShape`, `MorphPath`, icons, and animated fills/strokes no longer crash
+  `LinearGradient.nativeCreate`: non-finite sentinel coordinates are resolved against the
+  viewport before gradient interpolation.
 
 ## [0.3.0] — 2026-11-22
 

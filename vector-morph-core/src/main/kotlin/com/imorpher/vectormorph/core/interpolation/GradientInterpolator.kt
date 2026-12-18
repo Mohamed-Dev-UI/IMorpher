@@ -40,29 +40,35 @@ object GradientInterpolator {
         to: BrushSpec?,
         t: Float,
         space: ColorInterpolationSpace,
-    ): Result = when {
-        from == null && to == null -> Result.None
-        from == null -> Result.Crossfade(transparentBrush(), to!!.buildBrush(), t.coerceIn(0f, 1f))
-        to == null -> Result.Crossfade(from.buildBrush(), transparentBrush(), t.coerceIn(0f, 1f))
-        from is BrushSpec.Unknown || to is BrushSpec.Unknown ->
-            Result.Crossfade(from.buildBrush(), to.buildBrush(), t.coerceIn(0f, 1f))
-        from is BrushSpec.Solid && to is BrushSpec.Solid ->
-            Result.Interpolated(
-                SolidColor(ColorInterpolator.lerp(from.color, to.color, t, space)),
-                1f,
-            )
-        from is BrushSpec.Solid || to is BrushSpec.Solid -> {
-            // solid ↔ gradient: promote the solid to a 2-stop gradient of the other kind
-            val a = if (from is BrushSpec.Solid) promoteSolid(from, to) else from
-            val b = if (to is BrushSpec.Solid) promoteSolid(to, from) else to
-            if (a != null && b != null && compatibleKinds(a, b)) {
-                Result.Interpolated(lerpSameKind(a, b, t, space), 1f)
-            } else {
-                Result.Crossfade(from.buildBrush(), to.buildBrush(), t.coerceIn(0f, 1f))
+    ): Result {
+        // Resolve Compose's sentinel coordinates defensively for direct core callers; compiled
+        // vectors already resolved them against their real viewport.
+        val a = from?.resolveFinite(1f, 1f)
+        val b = to?.resolveFinite(1f, 1f)
+        return when {
+            a == null && b == null -> Result.None
+            a == null -> Result.Crossfade(transparentBrush(), b!!.buildBrush(), t.coerceIn(0f, 1f))
+            b == null -> Result.Crossfade(a.buildBrush(), transparentBrush(), t.coerceIn(0f, 1f))
+            a is BrushSpec.Unknown || b is BrushSpec.Unknown ->
+                Result.Crossfade(a.buildBrush(), b.buildBrush(), t.coerceIn(0f, 1f))
+            a is BrushSpec.Solid && b is BrushSpec.Solid ->
+                Result.Interpolated(
+                    SolidColor(ColorInterpolator.lerp(a.color, b.color, t, space)),
+                    1f,
+                )
+            a is BrushSpec.Solid || b is BrushSpec.Solid -> {
+                // solid ↔ gradient: promote the solid to a 2-stop gradient of the other kind
+                val gradientA = if (a is BrushSpec.Solid) promoteSolid(a, b) else a
+                val gradientB = if (b is BrushSpec.Solid) promoteSolid(b, a) else b
+                if (gradientA != null && gradientB != null && compatibleKinds(gradientA, gradientB)) {
+                    Result.Interpolated(lerpSameKind(gradientA, gradientB, t, space), 1f)
+                } else {
+                    Result.Crossfade(a.buildBrush(), b.buildBrush(), t.coerceIn(0f, 1f))
+                }
             }
+            compatibleKinds(a, b) -> Result.Interpolated(lerpSameKind(a, b, t, space), 1f)
+            else -> Result.Crossfade(a.buildBrush(), b.buildBrush(), t.coerceIn(0f, 1f))
         }
-        compatibleKinds(from, to) -> Result.Interpolated(lerpSameKind(from, to, t, space), 1f)
-        else -> Result.Crossfade(from.buildBrush(), to.buildBrush(), t.coerceIn(0f, 1f))
     }
 
     // ------------------------------------------------------------------ kind handling
@@ -303,24 +309,24 @@ object GradientInterpolator {
      * Rebuilds a renderable Compose [Brush] from this spec. The inverse of
      * [BrushSpec.from] for built-in brushes; [BrushSpec.Unknown] returns its captured brush.
      */
-    fun BrushSpec.buildBrush(): Brush = when (this) {
-        is BrushSpec.Solid -> SolidColor(color)
-        is BrushSpec.Linear -> if (stops == null) {
-            Brush.linearGradient(colors, start = Offset(startX, startY), end = Offset(endX, endY))
+    fun BrushSpec.buildBrush(): Brush = when (val spec = resolveFinite(1f, 1f)) {
+        is BrushSpec.Solid -> SolidColor(spec.color)
+        is BrushSpec.Linear -> if (spec.stops == null) {
+            Brush.linearGradient(spec.colors, start = Offset(spec.startX, spec.startY), end = Offset(spec.endX, spec.endY))
         } else {
-            Brush.linearGradient(*stops.mapIndexed { i, stop -> stop to colors[i] }.toTypedArray(), start = Offset(startX, startY), end = Offset(endX, endY))
+            Brush.linearGradient(*spec.stops.mapIndexed { i, stop -> stop to spec.colors[i] }.toTypedArray(), start = Offset(spec.startX, spec.startY), end = Offset(spec.endX, spec.endY))
         }
-        is BrushSpec.Radial -> if (stops == null) {
-            Brush.radialGradient(colors, center = Offset(centerX, centerY), radius = max(0.01f, radius))
+        is BrushSpec.Radial -> if (spec.stops == null) {
+            Brush.radialGradient(spec.colors, center = Offset(spec.centerX, spec.centerY), radius = max(0.01f, spec.radius))
         } else {
-            Brush.radialGradient(*stops.mapIndexed { i, stop -> stop to colors[i] }.toTypedArray(), center = Offset(centerX, centerY), radius = max(0.01f, radius))
+            Brush.radialGradient(*spec.stops.mapIndexed { i, stop -> stop to spec.colors[i] }.toTypedArray(), center = Offset(spec.centerX, spec.centerY), radius = max(0.01f, spec.radius))
         }
-        is BrushSpec.Sweep -> if (stops == null) {
-            Brush.sweepGradient(colors, center = Offset(centerX, centerY))
+        is BrushSpec.Sweep -> if (spec.stops == null) {
+            Brush.sweepGradient(spec.colors, center = Offset(spec.centerX, spec.centerY))
         } else {
-            Brush.sweepGradient(*stops.mapIndexed { i, stop -> stop to colors[i] }.toTypedArray(), center = Offset(centerX, centerY))
+            Brush.sweepGradient(*spec.stops.mapIndexed { i, stop -> stop to spec.colors[i] }.toTypedArray(), center = Offset(spec.centerX, spec.centerY))
         }
-        is BrushSpec.Unknown -> brush
+        is BrushSpec.Unknown -> spec.brush
     }
 
     /** Scalar lerp helper for gradient geometry. */

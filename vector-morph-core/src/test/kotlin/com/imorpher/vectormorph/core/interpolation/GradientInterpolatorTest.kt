@@ -59,6 +59,51 @@ class GradientInterpolatorTest {
     }
 
     @Test
+    fun sentinelGradientGeometryResolvesAgainstTheViewport() {
+        val linear = BrushSpec.from(Brush.linearGradient(listOf(Color.Red, Color.Blue))) as BrushSpec.Linear
+        assertTrue("Compose leaves omitted end at infinity", linear.endX.isInfinite() && linear.endY.isInfinite())
+        val resolved = linear.resolveFinite(120f, 60f) as BrushSpec.Linear
+        assertEquals(0f, resolved.startX, 0f)
+        assertEquals(0f, resolved.startY, 0f)
+        assertEquals(120f, resolved.endX, 0f)
+        assertEquals(60f, resolved.endY, 0f)
+
+        val radial = (BrushSpec.from(Brush.radialGradient(listOf(Color.Red, Color.Blue))) as BrushSpec.Radial)
+            .resolveFinite(40f, 20f) as BrushSpec.Radial
+        assertEquals(20f, radial.centerX, 0f)
+        assertEquals(10f, radial.centerY, 0f)
+        assertEquals(10f, radial.radius, 0f)
+
+        val sweep = (BrushSpec.from(Brush.sweepGradient(listOf(Color.Red, Color.Blue))) as BrushSpec.Sweep)
+            .resolveFinite(40f, 20f) as BrushSpec.Sweep
+        assertEquals(20f, sweep.centerX, 0f)
+        assertEquals(10f, sweep.centerY, 0f)
+    }
+
+    @Test
+    fun sentinelGradientInterpolationStaysFinite() {
+        val from = BrushSpec.from(Brush.linearGradient(listOf(Color.Red, Color.Blue))) as BrushSpec.Linear
+        val to = BrushSpec.from(Brush.linearGradient(listOf(Color.Green, Color.Yellow))) as BrushSpec.Linear
+
+        val interpolated = GradientInterpolator.interpolate(from, to, 0.5f, ColorInterpolationSpace.SRGB)
+            as GradientInterpolator.Result.Interpolated
+        val mid = BrushSpec.from(interpolated.brush) as BrushSpec.Linear
+        assertTrue(
+            "interpolated endpoints must stay finite so LinearGradient.nativeCreate never sees NaN",
+            mid.startX.isFinite() && mid.startY.isFinite() && mid.endX.isFinite() && mid.endY.isFinite(),
+        )
+
+        val resolvedFrom = from.resolveFinite(120f, 60f)
+        val resolvedTo = to.resolveFinite(120f, 60f)
+        val resolvedMid = BrushSpec.from(
+            (GradientInterpolator.interpolate(resolvedFrom, resolvedTo, 0.5f, ColorInterpolationSpace.SRGB)
+                as GradientInterpolator.Result.Interpolated).brush,
+        ) as BrushSpec.Linear
+        assertEquals(120f, resolvedMid.endX, 0f)
+        assertEquals(60f, resolvedMid.endY, 0f)
+    }
+
+    @Test
     fun unknownSpecsWrapTheirOriginalBrush() {
         val solid = SolidColor(Color.Cyan)
         val unknown = BrushSpec.Unknown(solid)

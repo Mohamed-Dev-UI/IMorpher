@@ -14,7 +14,6 @@ import com.imorpher.vectormorph.core.gradients.BrushSpec
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.model.ColorInterpolationSpace
 import com.imorpher.vectormorph.core.plan.MorphPlan
-import kotlin.math.hypot
 import kotlin.math.max
 
 /**
@@ -173,48 +172,8 @@ internal class TintPass {
     private fun resolveSpec(value: Any?, drawSize: Size): BrushSpec? = when (value) {
         null -> null
         is Color -> BrushSpec.Solid(value)
-        is Brush -> BrushSpec.from(value)?.let { resolveFiniteCoordinates(it, drawSize) }
+        is Brush -> BrushSpec.from(value)?.resolveFinite(drawSize.width, drawSize.height)
         else -> null
-    }
-
-    /**
-     * Substitutes non-finite gradient geometry with layout-sized values, axis by axis and
-     * direction preserving: a lone infinite endpoint extends the other by one full span, and
-     * two infinite endpoints on an axis span the area (0 → w/h), mirroring how Compose itself
-     * resolves `Offset.Infinite` defaults when painting.
-     */
-    private fun resolveFiniteCoordinates(spec: BrushSpec, drawSize: Size): BrushSpec {
-        val w = drawSize.width
-        val h = drawSize.height
-        return when (spec) {
-            is BrushSpec.Linear -> {
-                val startX = resolveAxis(spec.startX, spec.endX, w)
-                val endX = resolveAxis(spec.endX, spec.startX, w)
-                val startY = resolveAxis(spec.startY, spec.endY, h)
-                val endY = resolveAxis(spec.endY, spec.startY, h)
-                spec.copy(startX = startX, endX = endX, startY = startY, endY = endY)
-            }
-            is BrushSpec.Radial -> spec.copy(
-                centerX = spec.centerX.takeIf { it.isFinite() } ?: w * 0.5f,
-                centerY = spec.centerY.takeIf { it.isFinite() } ?: h * 0.5f,
-                radius = spec.radius.takeIf { it.isFinite() && it > 0f } ?: (hypot(w, h) * 0.5f),
-            )
-            is BrushSpec.Sweep -> spec.copy(
-                centerX = spec.centerX.takeIf { it.isFinite() } ?: w * 0.5f,
-                centerY = spec.centerY.takeIf { it.isFinite() } ?: h * 0.5f,
-            )
-            else -> spec
-        }
-    }
-
-    /**
-     * Resolves one gradient axis: the coordinate [primary] is non-finite while the opposite
-     * endpoint [other] may be finite or not. Both non-finite span `0..span`; a lone non-finite
-     * endpoint extends its finite partner by one full span, preserving the gradient direction.
-     */
-    private fun resolveAxis(primary: Float, other: Float, span: Float): Float {
-        if (primary.isFinite()) return primary
-        return if (other.isFinite()) other + span else span
     }
 
     /** Largest authored stroke width in [plan]'s viewport units (tint layer padding). */

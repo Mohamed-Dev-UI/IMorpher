@@ -54,6 +54,79 @@ sealed class BrushSpec {
     /** True when this spec wraps a brush whose parameters could not be extracted. */
     val isUnknown: Boolean get() = this is Unknown
 
+    /**
+     * Substitutes Compose's non-finite gradient-geometry sentinels with concrete viewport
+     * coordinates so the spec can be interpolated and rebuilt as a shader.
+     *
+     * Compose leaves omitted gradient coordinates at infinite/unspecified sentinels and resolves
+     * them against the draw size while painting:
+     * - a linear gradient with a lone non-finite axis endpoint extends its finite partner by
+     *   one full span, and an omitted end (`Offset.Infinite`) spans the full viewport
+     * - radial and sweep centers default to the viewport center; a positive-infinite center
+     *   component maps to the right/bottom edge
+     * - an infinite radial radius becomes half the smaller viewport dimension
+     *
+     * Returns `this` unchanged when all coordinates are already finite.
+     */
+    fun resolveFinite(viewportWidth: Float, viewportHeight: Float): BrushSpec {
+        val w = viewportWidth.takeIf { it.isFinite() && it > 0f } ?: 1f
+        val h = viewportHeight.takeIf { it.isFinite() && it > 0f } ?: 1f
+        return when (this) {
+            is Solid, is Unknown -> this
+            is Linear -> {
+                val resolvedStartX = resolveAxis(startX, endX, w)
+                val resolvedStartY = resolveAxis(startY, endY, h)
+                val resolvedEndX = resolveAxis(endX, startX, w)
+                val resolvedEndY = resolveAxis(endY, startY, h)
+                if (resolvedStartX == startX && resolvedStartY == startY &&
+                    resolvedEndX == endX && resolvedEndY == endY
+                ) {
+                    this
+                } else {
+                    copy(
+                        startX = resolvedStartX, startY = resolvedStartY,
+                        endX = resolvedEndX, endY = resolvedEndY,
+                    )
+                }
+            }
+            is Radial -> {
+                val unspecified = centerX.isNaN() && centerY.isNaN()
+                val resolvedCenterX = resolveCenter(centerX, unspecified, w)
+                val resolvedCenterY = resolveCenter(centerY, unspecified, h)
+                val resolvedRadius = radius.takeIf { it.isFinite() && it > 0f } ?: (minOf(w, h) * 0.5f)
+                if (resolvedCenterX == centerX && resolvedCenterY == centerY && resolvedRadius == radius) {
+                    this
+                } else {
+                    copy(centerX = resolvedCenterX, centerY = resolvedCenterY, radius = resolvedRadius)
+                }
+            }
+            is Sweep -> {
+                val unspecified = centerX.isNaN() && centerY.isNaN()
+                val resolvedCenterX = resolveCenter(centerX, unspecified, w)
+                val resolvedCenterY = resolveCenter(centerY, unspecified, h)
+                if (resolvedCenterX == centerX && resolvedCenterY == centerY) {
+                    this
+                } else {
+                    copy(centerX = resolvedCenterX, centerY = resolvedCenterY)
+                }
+            }
+        }
+    }
+
+    /** Resolves one gradient axis; a non-finite endpoint extends its finite partner by a span. */
+    private fun resolveAxis(primary: Float, other: Float, span: Float): Float {
+        if (primary.isFinite()) return primary
+        return if (other.isFinite()) other + span else span
+    }
+
+    /** Resolves a radial/sweep center coordinate (`Offset.Unspecified` means the viewport center). */
+    private fun resolveCenter(value: Float, unspecified: Boolean, span: Float): Float = when {
+        value.isFinite() -> value
+        unspecified -> span * 0.5f
+        value == Float.POSITIVE_INFINITY -> span
+        else -> span * 0.5f
+    }
+
     companion object {
         /**
      * Extracts an animatable spec from a rendered [Brush]; null when [brush] is null.

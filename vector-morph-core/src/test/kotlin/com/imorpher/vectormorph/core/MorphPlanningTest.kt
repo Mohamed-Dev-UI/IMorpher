@@ -1,6 +1,7 @@
 package com.imorpher.vectormorph.core
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -11,6 +12,10 @@ import com.imorpher.vectormorph.core.animation.PropKey
 import com.imorpher.vectormorph.core.animation.TimelineEvaluator
 import com.imorpher.vectormorph.core.animation.VectorAnimation
 import com.imorpher.vectormorph.core.compiler.VectorCompiler
+import com.imorpher.vectormorph.core.geometry.ContourData
+import com.imorpher.vectormorph.core.geometry.Cubic
+import com.imorpher.vectormorph.core.geometry.PathGeometry
+import com.imorpher.vectormorph.core.geometry.PathGeometryResult
 import com.imorpher.vectormorph.core.interpolation.ColorInterpolator
 import com.imorpher.vectormorph.core.interpolation.GradientInterpolator
 import com.imorpher.vectormorph.core.gradients.BrushSpec
@@ -51,6 +56,48 @@ class MorphPlanningTest {
         assertEquals(24f, prepared.viewportHeight, 0f)
         assertEquals("outline", prepared.paths.single().name)
         assertEquals(1, prepared.paths.single().contours.size)
+    }
+
+    @Test
+    fun compilerResolvesSentinelGradientGeometryToTheViewport() {
+        val builder = ImageVector.Builder("gradient", 24.dp, 24.dp, 48f, 32f)
+        builder.addPath(
+            pathData = triangle(),
+            fill = Brush.linearGradient(listOf(Color.Red, Color.Blue)),
+            stroke = Brush.radialGradient(listOf(Color.Green, Color.Yellow)),
+            strokeLineWidth = 1f,
+            name = "fill",
+        )
+        val path = VectorCompiler.compile(builder.build()).paths.single()
+        val fill = path.fill as BrushSpec.Linear
+        assertEquals(0f, fill.startX, 0f)
+        assertEquals(0f, fill.startY, 0f)
+        assertEquals(48f, fill.endX, 0f)
+        assertEquals(32f, fill.endY, 0f)
+        val stroke = path.stroke as BrushSpec.Radial
+        assertEquals(24f, stroke.centerX, 0f)
+        assertEquals(16f, stroke.centerY, 0f)
+        assertEquals(16f, stroke.radius, 0f)
+    }
+
+    @Test
+    fun pathGeometryResolvesSentinelGradientGeometryToTheViewport() {
+        val geometry = PathGeometryResult(
+            contours = listOf(ContourData(listOf(Cubic.line(0f, 0f, 24f, 0f)), closed = false)),
+            openContourCount = 1,
+            warnings = emptyList(),
+        )
+        val path = PathGeometry.preparedVector(
+            geometry = geometry,
+            viewportWidth = 30f,
+            viewportHeight = 20f,
+            fill = Brush.linearGradient(listOf(Color.Red, Color.Blue)),
+        ).paths.single()
+        val fill = path.fill as BrushSpec.Linear
+        assertEquals(0f, fill.startX, 0f)
+        assertEquals(0f, fill.startY, 0f)
+        assertEquals(30f, fill.endX, 0f)
+        assertEquals(20f, fill.endY, 0f)
     }
 
     @Test

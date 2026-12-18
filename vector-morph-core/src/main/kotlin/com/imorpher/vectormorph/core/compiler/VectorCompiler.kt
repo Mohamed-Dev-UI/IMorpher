@@ -50,6 +50,8 @@ object VectorCompiler {
             paths = paths,
             nameCount = nameCount,
             isRoot = true,
+            viewportWidth = vector.viewportWidth,
+            viewportHeight = vector.viewportHeight,
         )
         return PreparedVector(
             viewportWidth = vector.viewportWidth,
@@ -71,6 +73,8 @@ object VectorCompiler {
         inheritedClip: List<ContourData>,
         paths: MutableList<PreparedPath>,
         nameCount: MutableMap<String, Int>,
+        viewportWidth: Float,
+        viewportHeight: Float,
         isRoot: Boolean = false,
     ) {
         when (node) {
@@ -90,7 +94,10 @@ object VectorCompiler {
                 // it as a group would make each path report a group it was never grouped into.
                 val childNames = if (isRoot) groupNames else groupNames + listOf(node.name)
                 for (child in node) {
-                    walk(child, childMatrix, childNames, childClip, paths, nameCount)
+                    walk(
+                        child, childMatrix, childNames, childClip, paths, nameCount,
+                        viewportWidth, viewportHeight,
+                    )
                 }
             }
             is VectorPath -> {
@@ -102,9 +109,9 @@ object VectorCompiler {
                         index = paths.size,
                         groupNames = groupNames,
                         contours = contours,
-                        fill = BrushSpec.from(node.fill),
+                        fill = BrushSpec.from(node.fill)?.resolveFinite(viewportWidth, viewportHeight),
                         fillAlpha = node.fillAlpha,
-                        stroke = BrushSpec.from(node.stroke),
+                        stroke = BrushSpec.from(node.stroke)?.resolveFinite(viewportWidth, viewportHeight),
                         strokeAlpha = node.strokeAlpha,
                         strokeWidth = node.strokeLineWidth,
                         strokeLineCap = node.strokeLineCap,
