@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-18
+
+### Fixed
+- Default Compose gradient brushes (`Brush.linearGradient(colors)`, radial, and sweep) on
+  `MorphShape`, `MorphPath`, icons, and animated fills/strokes no longer crash
+  `LinearGradient.nativeCreate`: non-finite sentinel coordinates are resolved against the
+  viewport before gradient interpolation.
+
+## [0.5.0] — 2026-12-18
+
 ### Changed
 - **Removed all deprecated 0.4-era public APIs and legacy surfaces — no migration shims.**
   `MorphConfiguration.v03(...)`, `PaintOrder.toDrawOrderStrategy()`, the `MorphDebugOptions`
@@ -45,12 +55,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Migration docs `docs/MIGRATION.md`, `docs/MIGRATION-0.4.md`, and the internal
   `docs/superpowers/` / `.superpowers/sdd/` working documents; replaced by the 0.5.0-only
   guides in `docs/` and walkthroughs in `tutorial/`.
-
-### Fixed
-- Default Compose gradient brushes (`Brush.linearGradient(colors)`, radial, and sweep) on
-  `MorphShape`, `MorphPath`, icons, and animated fills/strokes no longer crash
-  `LinearGradient.nativeCreate`: non-finite sentinel coordinates are resolved against the
-  viewport before gradient interpolation.
 
 ## [0.3.0] — 2026-11-22
 
